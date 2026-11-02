@@ -1,0 +1,19 @@
+# Build output
+bin/
+obj/
+*.exe
+*.pdb
+
+# Test output
+tests/out/
+
+# Secrets
+.env
+.env.*
+*.key
+*.pem
+
+# Editor and OS files
+.vs/
+*.user
+Thumbs.db
