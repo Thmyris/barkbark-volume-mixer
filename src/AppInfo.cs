@@ -195,6 +195,38 @@ namespace BetterMixer
             return true;
         }
 
+        [DllImport("version.dll", CharSet = CharSet.Unicode)]
+        static extern int GetFileVersionInfoSizeW(string file, IntPtr unused);
+        [DllImport("version.dll", CharSet = CharSet.Unicode)]
+        static extern bool GetFileVersionInfoW(string file, int unused, int size, byte[] data);
+        [DllImport("version.dll", CharSet = CharSet.Unicode)]
+        static extern bool VerQueryValueW(byte[] block, string sub, out IntPtr value, out int len);
+
+        // A version string from any language block the exe lists. .NET reads only one, so it finds
+        // no description in some exes (nvcontainer.exe) where Windows' mixer does ("NVIDIA Container").
+        static string VersionString(string exe, string name)
+        {
+            int size = GetFileVersionInfoSizeW(exe, IntPtr.Zero);
+            if (size <= 0) return "";
+            byte[] data = new byte[size];
+            IntPtr p;
+            int len;
+            if (!GetFileVersionInfoW(exe, 0, size, data) || !VerQueryValueW(data, @"\VarFileInfo\Translation", out p, out len)) return "";
+            for (int i = 0; i + 4 <= len; i += 4)
+            {
+                int lang = Marshal.ReadInt16(p, i) & 0xFFFF, codepage = Marshal.ReadInt16(p, i + 2) & 0xFFFF;
+                IntPtr s;
+                int n;
+                string sub = string.Format(@"\StringFileInfo\{0:x4}{1:x4}\{2}", lang, codepage, name);
+                if (VerQueryValueW(data, sub, out s, out n) && n > 1)
+                {
+                    string v = Marshal.PtrToStringUni(s, n - 1).Trim();
+                    if (v.Length > 0) return v;
+                }
+            }
+            return "";
+        }
+
         // A Store app's package name ("WhatsApp"), else the exe's description, else its file name.
         static string Describe(int pid, string exe)
         {
@@ -208,6 +240,8 @@ namespace BetterMixer
                     FileVersionInfo fv = FileVersionInfo.GetVersionInfo(exe);
                     string d = (fv.FileDescription ?? "").Trim();
                     if (d.Length == 0) d = (fv.ProductName ?? "").Trim();
+                    if (d.Length == 0) d = VersionString(exe, "FileDescription");
+                    if (d.Length == 0) d = VersionString(exe, "ProductName");
                     if (d.Length > 0) return d;
                 }
                 catch { }

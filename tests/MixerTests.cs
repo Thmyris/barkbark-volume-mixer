@@ -258,6 +258,17 @@ static class MixerTests
             }
             else Info("no Store app has a session now; package logo and name checks skipped");
 
+            // nvcontainer.exe keeps its description in a language block .NET does not read.
+            string nv = Ui(delegate
+            {
+                foreach (AppGroup g in form.Mixer.Groups)
+                    foreach (Session s in g.Sessions)
+                        if (s.Proc != null && s.Proc.ExePath.EndsWith(@"\nvcontainer.exe", StringComparison.OrdinalIgnoreCase)) return s.Proc.Description;
+                return null;
+            });
+            if (nv == null) Info("no NVIDIA Container session now; the version-info name check is skipped");
+            else Check("helpers", "an exe's description is found in any language block (nvcontainer.exe is 'NVIDIA Container', as Windows names it)", nv == "NVIDIA Container", nv);
+
             // Every app that has a session now gets a channel. The one exception: Windows playing an
             // input device ("Listen to this device", a hands-free call) shows only while it plays.
             Dictionary<string, string> live = Independent.AllSessions();
