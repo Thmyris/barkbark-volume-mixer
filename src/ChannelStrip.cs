@@ -260,10 +260,47 @@ namespace BetterMixer
         public bool Reorderable;
         public event Action<ChannelStrip, Point> ReorderMove, ReorderDrop;
         public event Action<ChannelStrip> ReorderCancel;
-        bool pressingHeader, reordering;
+        bool pressingHeader, reordering, hoverHeader;
         Point pressAt;
 
         bool OnHeader(Point p) { return IconRect().Contains(p) || TitleRect().Contains(p); }
+
+        // The cue that a channel can be dragged: six faint dots, above the icon in columns and at the
+        // left edge in rows, shown while the pointer is on the channel and a little brighter on the
+        // icon or name, where the move cursor shows too.
+        Rectangle GripRect()
+        {
+            int dot = Px(2), pitch = Px(4);
+            int longSide = 2 * pitch + dot, shortSide = pitch + dot;
+            return rows ? new Rectangle(Px(2), (Height - longSide) / 2, shortSide, longSide)
+                        : new Rectangle((Width - longSide) / 2, Px(2), longSide, shortSide);
+        }
+
+        public bool GripShown { get { return Reorderable && Enabled && (hover || reordering); } }
+        public bool GripBright { get { return GripShown && (hoverHeader || reordering); } }
+
+        void DrawGrip(Graphics g)
+        {
+            if (!GripShown) return;
+            Rectangle r = GripRect();
+            int dot = Px(2), pitch = Px(4);
+            Color c = GripBright ? theme.SubText : Color.FromArgb(110, theme.SubText);
+            SmoothingMode old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.None;   // crisp squares, not blurred dots
+            using (SolidBrush b = new SolidBrush(c))
+                for (int x = r.Left; x + dot <= r.Right; x += pitch)
+                    for (int y = r.Top; y + dot <= r.Bottom; y += pitch)
+                        g.FillRectangle(b, x, y, dot, dot);
+            g.SmoothingMode = old;
+        }
+
+        void SetHoverHeader(bool on)
+        {
+            if (on == hoverHeader) return;
+            hoverHeader = on;
+            Cursor = on ? Cursors.SizeAll : Cursors.Default;
+            Invalidate(GripRect());
+        }
 
         // Where the name is drawn, for the box that edits it.
         public Rectangle TitleBounds { get { return TitleRect(); } }
@@ -309,6 +346,7 @@ namespace BetterMixer
                 flags |= WordsFit(tr.Width) ? TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl : TextFormatFlags.SingleLine;
             }
             if (!Editing) TextRenderer.DrawText(g, title, Font, tr, Enabled ? theme.Text : theme.SubText, flags);
+            DrawGrip(g);
 
             if (!Enabled) { Dim(g); return; }
 
@@ -453,7 +491,8 @@ namespace BetterMixer
                 if (!reordering && (Math.Abs(e.X - pressAt.X) > d.Width || Math.Abs(e.Y - pressAt.Y) > d.Height))
                 {
                     reordering = true;
-                    Cursor = rows ? Cursors.SizeNS : Cursors.SizeWE;
+                    Cursor = Cursors.SizeAll;
+                    Invalidate(GripRect());
                 }
                 if (reordering && ReorderMove != null) ReorderMove(this, PointToScreen(e.Location));
                 return;
@@ -464,6 +503,7 @@ namespace BetterMixer
                 if (pct != percent) UserSetPercent(pct);
                 return;
             }
+            SetHoverHeader(Reorderable && Enabled && !Editing && OnHeader(e.Location));
             bool overMute = MuteRect().Contains(e.Location);
             if (overMute != hoverMute)
             {
@@ -481,7 +521,9 @@ namespace BetterMixer
                 bool moved = reordering;
                 pressingHeader = reordering = false;
                 Capture = false;
+                hoverHeader = false;
                 Cursor = Cursors.Default;
+                Invalidate();
                 if (moved && ReorderDrop != null) ReorderDrop(this, PointToScreen(e.Location));
                 return;
             }
@@ -508,7 +550,9 @@ namespace BetterMixer
                 {
                     bool moved = reordering;
                     pressingHeader = reordering = false;
+                    hoverHeader = false;
                     Cursor = Cursors.Default;
+                    Invalidate();
                     if (moved && ReorderCancel != null) ReorderCancel(this);
                 }
                 dragging = false;
@@ -528,6 +572,7 @@ namespace BetterMixer
             base.OnMouseLeave(e);
             hover = false;
             hoverMute = false;
+            SetHoverHeader(false);
             Invalidate();
         }
 

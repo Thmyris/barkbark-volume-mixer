@@ -24,6 +24,7 @@ using Microsoft.Win32;
 static class MixerTests
 {
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     const int WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_MOUSEWHEEL = 0x20A, WM_KEYDOWN = 0x100;
@@ -1664,6 +1665,27 @@ static class MixerTests
         Check("reorder", "dragging the name shows where it goes, and drops it there", mark && moved && markGone && at(b) == before - 1,
             "mark " + mark + ", A at " + at(a) + ", B at " + at(b) + " (B was " + before + "), mark gone " + markGone);
         SaveSnapshot("snapshot-reorder.png");
+
+        // The cue: dots while the pointer is on the channel, brighter with the move cursor on the
+        // name. Checked in one go on the window's thread, before the real pointer (elsewhere) can
+        // end the hover.
+        string cue = Ui(delegate
+        {
+            ChannelStrip s = StripOf(a), other = StripOf(b);
+            Rectangle t = s.TitleBounds;
+            SendMessage(s.Handle, WM_MOUSEMOVE, IntPtr.Zero, LParam(new Point(t.Left + t.Width / 2, t.Top + t.Height / 2)));
+            string onName = s.GripShown + " " + s.GripBright + " " + (s.Cursor == Cursors.SizeAll);
+            using (Bitmap bmp = new Bitmap(s.Width, s.Height))
+            {
+                s.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                bmp.Save(Path.Combine(outDir, "snapshot-grip.png"), ImageFormat.Png);
+            }
+            SendMessage(s.Handle, WM_MOUSEMOVE, IntPtr.Zero, LParam(s.SliderPoint(50)));
+            string onSlider = s.GripShown + " " + s.GripBright + " " + (s.Cursor == Cursors.Default);
+            return onName + " | " + onSlider + " | " + other.GripShown + " " + form.DeviceStrip.GripShown;
+        });
+        Check("reorder", "on the name: dots, brighter, move cursor; on the slider: faint dots, normal cursor; none elsewhere",
+            cue == "True True True | True False True | False False", cue);
 
         StopProbe("OA2");
         StopProbe("OB");

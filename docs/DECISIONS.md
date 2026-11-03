@@ -309,6 +309,9 @@ you disagree.
       starts again takes its saved place; an app not in the list goes at the end, as before.
       Apps not running when you move another keep their places in the list. System Sounds can be
       moved too. Two copies of one app ("mpv", "mpv (2)") share one place.
+      The cue that a channel can be dragged is kept quiet (at your request): six faint dots
+      (above the icon in columns, at the left edge in rows) while the pointer is on the channel,
+      a little brighter with the move cursor (four arrows) on the icon or name.
     - **An `.ico` file a session names is drawn from its largest frame**, scaled down (at your
       request, 2026-11-03). WhatsApp's icon looked cut off because the watcher's
       `slider-icon.ico` had every small frame cropped; only its 256 px frame was right. .NET's
