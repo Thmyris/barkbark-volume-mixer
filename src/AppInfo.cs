@@ -434,6 +434,15 @@ namespace BetterMixer
             return png != null ? FromPng(png, size) : null;
         }
 
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        static extern uint ExtractIconExW(string file, int index, IntPtr[] large, IntPtr[] small, uint count);
+
+        // True when the file has an icon of its own (not the generic one Windows gives an exe without).
+        public static bool HasIcon(string file)
+        {
+            return File.Exists(file) && ExtractIconExW(file, -1, null, null, 0) > 0;
+        }
+
         // An icon at exactly this size (no scaling blur), or null. The caller owns it.
         public static Icon LoadIcon(string file, int index, int size)
         {

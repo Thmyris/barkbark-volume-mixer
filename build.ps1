@@ -26,7 +26,8 @@ if (Test-Path $main) {
     }
 }
 
-& $csc /nologo /optimize+ /target:winexe /platform:anycpu $refs "/out:$bin\BetterVolumeMixer.exe" $app (Join-Path $root 'src\Program.cs')
+# assets\app.ico (drawn by tools\make_icon.py) is the exe's icon, which the window and tray use too.
+& $csc /nologo /optimize+ /target:winexe /platform:anycpu $refs "/win32icon:$root\assets\app.ico" "/out:$bin\BetterVolumeMixer.exe" $app (Join-Path $root 'src\Program.cs')
 if ($LASTEXITCODE -ne 0) { throw "csc failed building BetterVolumeMixer.exe" }
 
 if ($Tests) {

@@ -1,4 +1,4 @@
-# BarkBark Better Volume Mixer
+# <img src="docs/logo.png" width="44" align="absmiddle" alt=""> BarkBark Better Volume Mixer
 
 A replacement for the Windows 10 Volume Mixer (`SndVol.exe`). Same job, same place it opens from,
 without the stale sliders, the missing apps and the sliders that move when you touch another.
@@ -123,5 +123,6 @@ making a running copy exit. Pictures of the window and the tray menu land in `te
 | `src\TopBar.cs` | the device tiles and the look button |
 | `src\Startup.cs` | "Start with Windows": the startup entry and Task Manager's switch for it |
 | `src\Theme.cs` | dark/light colors, accent, dark title bar and controls |
+| `tools\make_icon.py` | draws `assets\app.ico` and `docs\logo.png` (needs Pillow and the BarkBark suite assets) |
 | `src\Program.cs` | entry point and single-copy hand-over |
 | `docs\DECISIONS.md` | the design decisions, with reasons |

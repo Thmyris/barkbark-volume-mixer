@@ -97,7 +97,7 @@ namespace BetterMixer
             Text = App.Name;
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
-            try { Icon = Icon.ExtractAssociatedIcon(Path.Combine(Environment.SystemDirectory, "SndVol.exe")); } catch { }
+            Icon = OwnIcon(0);
 
             hbar.HandleCreated += delegate { theme.ApplyControl(hbar, "DarkMode_Explorer"); };
             vbar.HandleCreated += delegate { theme.ApplyControl(vbar, "DarkMode_Explorer"); };
@@ -629,6 +629,23 @@ namespace BetterMixer
             foreach (ToolStripItem i in m.Items) i.ForeColor = theme.Text;
         }
 
+        // The exe's own icon (assets\app.ico) at that size (0: the default); SndVol's when the exe
+        // has none (the test programs).
+        static Icon OwnIcon(int size)
+        {
+            foreach (string file in new string[] { Application.ExecutablePath, Path.Combine(Environment.SystemDirectory, "SndVol.exe") })
+            {
+                try
+                {
+                    Icon ic = size > 0 ? IconCache.LoadIcon(file, 0, size) : Icon.ExtractAssociatedIcon(file);
+                    if (ic != null && IconCache.HasIcon(file)) return ic;
+                    if (ic != null) ic.Dispose();
+                }
+                catch { }
+            }
+            return SystemIcons.Application;
+        }
+
         void SetUpTray()
         {
             ToolStripMenuItem open = new ToolStripMenuItem("Open Volume Mixer", null, delegate { ShowMixer(); });
@@ -644,7 +661,7 @@ namespace BetterMixer
             tray.ContextMenuStrip = trayMenu;
             tray.Text = App.Name;
             int size = SystemInformation.SmallIconSize.Width;
-            tray.Icon = IconCache.LoadIcon(Path.Combine(Environment.SystemDirectory, "SndVol.exe"), 0, size) ?? SystemIcons.Application;
+            tray.Icon = OwnIcon(size);
             // Clicking the tray icon makes the taskbar the foreground window before the click
             // arrives, so "was the mixer in front" is judged by how recently it lost the foreground.
             tray.MouseDown += delegate(object s, MouseEventArgs e)

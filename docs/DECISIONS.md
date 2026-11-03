@@ -73,6 +73,15 @@ you disagree.
     lock and the exit event. So your settings, "Start with Windows" and the SndVol.exe redirect
     keep working, and `install.ps1` still finds its own redirect.
 
+21. **The logo** (at your request, 2026-11-03): three mixer faders whose knobs are the app's own
+    arrow thumbs, white on a blue-violet rounded tile, with the BarkBark paw badge in the top-left
+    corner by the suite's standard (38% of the side, 2% inset, the glyph cut in a ring around the
+    badge), drawn by `tools\make_icon.py` with `paw_badge.py` from the suite assets. The left
+    fader's knob sits low, since the badge covers the top of that track. Blue-violet sets it apart
+    from the volume controller extension (a speaker on blue). It is the exe's icon, and so the
+    window's, the taskbar's, the tray's and the installer's (`assets\app.ico`, 16 to 256 px); the
+    README shows `docs\logo.png`. The tray used SndVol's speaker before.
+
 ## Technology
 
 4. **C# WinForms on .NET Framework 4.8, built with the `csc.exe` that ships with Windows.** This
