@@ -128,11 +128,11 @@ namespace BetterMixer
             separator.Dock = DockStyle.Left;
             separator.Paint += PaintSeparator;
 
-            hbar.Dock = DockStyle.Bottom;
+            // The viewport and scroll bar are placed by LayoutStrips, not docked: the bar's coming
+            // and going changes the viewport's height inside a layout pass, which docking applies late.
             hbar.Visible = false;
             hbar.ValueChanged += delegate { LayoutStrips(); };
-            viewport.Dock = DockStyle.Fill;
-            viewport.Resize += delegate { LayoutStrips(); };
+            appsCol.Resize += delegate { LayoutStrips(); };
             appsCol.Controls.Add(viewport);
             appsCol.Controls.Add(hbar);
             appsCol.Controls.Add(appsHeader);
@@ -789,9 +789,17 @@ namespace BetterMixer
         {
             int w = StripWidth;
             int content = order.Count * w;
-            int view = viewport.ClientSize.Width;
+            int top = appsHeader.Bottom;
+            int view = appsCol.ClientSize.Width;
             bool needBar = content > view && view > 0;
-            if (hbar.Visible != needBar) hbar.Visible = needBar;   // resizes the viewport, which calls back here
+            int barH = needBar ? SystemInformation.HorizontalScrollBarHeight : 0;
+            int h = Math.Max(0, appsCol.ClientSize.Height - top - barH);
+            Rectangle vr = new Rectangle(0, top, view, h);
+            if (viewport.Bounds != vr) viewport.Bounds = vr;
+            if (needBar) hbar.SetBounds(0, top + h, view, barH);
+            if (hbar.Visible != needBar) hbar.Visible = needBar;
+            // The device's slider keeps level with the apps' while the bar takes room under them.
+            if (deviceCol.Padding.Bottom != barH) deviceCol.Padding = new Padding(0, 0, 0, barH);
             if (needBar)
             {
                 hbar.Minimum = 0;
@@ -802,7 +810,6 @@ namespace BetterMixer
                 if (hbar.Value > max) hbar.Value = max;
             }
             int x0 = needBar ? -hbar.Value : 0;
-            int h = viewport.ClientSize.Height;
             for (int i = 0; i < order.Count; i++)
             {
                 Rectangle r = new Rectangle(x0 + i * w, 0, w, h);

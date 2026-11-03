@@ -680,8 +680,37 @@ static class MixerTests
         throw new Exception("no tray menu item '" + text + "'");
     }
 
+    // The device's slider and the apps' sliders start and end at the same height (in the window's
+    // coordinates), with or without the sideways scroll bar.
+    static string SliderEnds()
+    {
+        return Ui(delegate
+        {
+            List<string> parts = new List<string>();
+            ChannelStrip first = form.Strips.Count > 0 ? form.Strips[0] : null;
+            foreach (ChannelStrip s in new ChannelStrip[] { form.DeviceStrip, first })
+            {
+                if (s == null) continue;
+                Point top = form.PointToClient(s.PointToScreen(s.SliderPoint(100)));
+                Point bottom = form.PointToClient(s.PointToScreen(s.SliderPoint(0)));
+                parts.Add(top.Y + "-" + bottom.Y);
+            }
+            return string.Join(" ", parts.ToArray()) + " bar " + form.ScrollBar.Visible + " | heights device " + form.DeviceStrip.Height +
+                " app " + (first != null ? first.Height : 0) + " viewport " + form.Viewport.ClientSize.Height + " appsTop " +
+                form.PointToClient(form.Viewport.PointToScreen(Point.Empty)).Y + " deviceTop " + form.PointToClient(form.DeviceStrip.PointToScreen(Point.Empty)).Y;
+        });
+    }
+
+    static bool SlidersLevel(string ends)
+    {
+        string[] p = ends.Split(' ');
+        return p.Length >= 4 && p[0] == p[1];
+    }
+
     static void TestScrolling()
     {
+        string wide = SliderEnds();
+        Check("layout", "the device's slider and the apps' sliders line up", SlidersLevel(wide), "device, first app: " + wide);
         Size before = Ui(delegate { return form.Size; });
         try
         {
@@ -699,6 +728,8 @@ static class MixerTests
                 return bar + " " + heights + " " + lastVisible;
             });
             Check("scrolling", "a narrow window scrolls sideways, channels fill the height, the last one can be reached", r == "True True True", r);
+            string narrow = SliderEnds();
+            Check("layout", "they still line up while the scroll bar shows", SlidersLevel(narrow), "device, first app: " + narrow);
             SaveSnapshot("snapshot-narrow.png");
         }
         finally
