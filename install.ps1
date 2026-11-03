@@ -9,14 +9,17 @@
 #      start this exe whenever anything starts SndVol.exe. Process Explorer replaces Task Manager
 #      the same way. SndVol.exe itself is not touched.
 # uninstall.ps1 undoes both.
+# If "Start with Windows" (tray menu) is on for another copy, such as the one in bin, it is pointed
+# at the installed copy. It is not turned on otherwise.
 #
-# -IfeoRoots and -InstallDir are for tests\test_install.ps1 only (a scratch registry key and folder).
+# -IfeoRoots, -InstallDir and -RunKey are for tests\test_install.ps1 only (scratch registry keys and folder).
 param(
     [switch]$Force,   # replace a Debugger value for SndVol.exe that another program set
     [string[]]$IfeoRoots = @(
         'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options',
         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'),
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'BetterVolumeMixer'),
+    [string]$RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
     [switch]$NoBuild
 )
 
@@ -65,6 +68,10 @@ foreach ($root in $IfeoRoots) {
     $key = Join-Path $root 'SndVol.exe'
     if (-not (Test-Path $key)) { New-Item $key | Out-Null }
     Set-ItemProperty $key -Name Debugger -Value $debugger
+}
+
+if ((Get-ItemProperty $RunKey -Name BetterVolumeMixer -ErrorAction SilentlyContinue).BetterVolumeMixer) {
+    Set-ItemProperty $RunKey -Name BetterVolumeMixer -Value "`"$exe`" /tray"
 }
 
 "Installed. $exe now opens wherever SndVol.exe would. Undo with uninstall.ps1."

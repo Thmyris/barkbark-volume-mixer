@@ -130,11 +130,20 @@ namespace BetterMixer
         }
 
         // Draws menus (the tray icon's) in these colors.
-        public ToolStripRenderer MenuRenderer()
+        public ToolStripRenderer MenuRenderer() { return new MenuPainter(this); }
+
+        sealed class MenuPainter : ToolStripProfessionalRenderer
         {
-            ToolStripProfessionalRenderer r = new ToolStripProfessionalRenderer(new MenuColors(this));
-            r.RoundedEdges = false;
-            return r;
+            readonly Theme t;
+            public MenuPainter(Theme t) : base(new MenuColors(t)) { this.t = t; RoundedEdges = false; }
+
+            // The stock check mark is a black picture, which would vanish on the dark menu.
+            protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+            {
+                using (Font f = new Font("Segoe MDL2 Assets", e.Item.Font.SizeInPoints))
+                    TextRenderer.DrawText(e.Graphics, "", f, e.ImageRectangle, t.Text,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            }
         }
 
         sealed class MenuColors : ProfessionalColorTable

@@ -26,8 +26,14 @@ Left/Right next channel, Esc closes.
 
 It has a tray icon. Closing the window (X, Alt+F4 or Esc) hides it there; while hidden it does no
 work at all. Click the tray icon to open the mixer (or hide it, when it is already in front);
-right-click for "Open Volume Mixer" and "Exit". Exit is the only way to end the program yourself.
-Only one copy runs: starting it again brings its window forward, also when it is hidden in the tray.
+right-click for "Open Volume Mixer", "Start with Windows" and "Exit". Exit is the only way to end
+the program yourself. Only one copy runs: starting it again brings its window forward, also when it
+is hidden in the tray.
+
+"Start with Windows" (off until you tick it) adds a startup entry, `BetterVolumeMixer` under
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, that runs `BetterVolumeMixer.exe /tray`: at
+sign-in only the tray icon shows. Task Manager's Startup tab can switch it off too; the tick shows
+that.
 
 ## Use
 
@@ -54,7 +60,9 @@ Win+R `sndvol`, shortcuts, other programs). From an elevated PowerShell:
 Process Explorer replaces Task Manager). `SndVol.exe` itself is not changed. It will not replace a
 redirect another program set unless you pass `-Force`. Both scripts first make a running installed
 copy exit (through the event `Local\BetterVolumeMixer.Exit.<pid>` it listens on), and end it only if
-it has not exited after 3 seconds.
+it has not exited after 3 seconds. If "Start with Windows" is on for another copy (say, `bin`),
+`install.ps1` points it at the installed copy; `uninstall.ps1` removes it when it starts the
+installed copy.
 
 Window position and height are kept in `%LOCALAPPDATA%\BetterVolumeMixer\window.txt`; unexpected
 errors go to `errors.log` next to it.
@@ -78,10 +86,11 @@ other than the default when there is one, and puts it back.
 Covered: apps appearing, naming, grouping, ordering, leaving; setting levels and mute from the mixer
 by mouse, wheel and keyboard; changes made elsewhere showing up; device level and locked devices;
 device switching; the single-copy hand-over; sideways scrolling; the tray (hide on X and Esc, no
-polling while hidden, opening from the icon and menu, Exit); per-tick latency; a native memory leak
-check; start-up of the real exe with `SndVol.exe`'s arguments; `install.ps1`/`uninstall.ps1`
-against scratch registry keys, including making a running copy exit. Pictures of the window land in
-`tests\out\`.
+polling while hidden, opening from the icon and menu, Exit); "Start with Windows" against scratch
+registry keys (your real `Run` key is only read) and the hidden `/tray` start of the real exe; the
+peak meter's drawing; per-tick latency; a native memory leak check; start-up of the real exe with
+`SndVol.exe`'s arguments; `install.ps1`/`uninstall.ps1` against scratch registry keys, including
+making a running copy exit. Pictures of the window and the tray menu land in `tests\out\`.
 
 ## Files
 
@@ -92,6 +101,7 @@ against scratch registry keys, including making a running copy exit. Pictures of
 | `src\AppInfo.cs` | app names, icons (exe, resource, Store package logo), process liveness |
 | `src\ChannelStrip.cs` | one channel: owner-drawn slider, meter, mute button, input |
 | `src\MixerForm.cs` | the window and its tray icon |
+| `src\Startup.cs` | "Start with Windows": the startup entry and Task Manager's switch for it |
 | `src\Theme.cs` | dark/light colors, accent, dark title bar and controls |
 | `src\Program.cs` | entry point and single-copy hand-over |
 | `docs\DECISIONS.md` | the design decisions, with reasons |

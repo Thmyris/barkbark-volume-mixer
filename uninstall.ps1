@@ -1,14 +1,17 @@
 # Undoes install.ps1: SndVol.exe opens the Windows Volume Mixer again, and the installed copy and
 # its saved window position are removed. Run it from an elevated PowerShell.
-# A Debugger value for SndVol.exe that another program set is left alone.
+# A Debugger value for SndVol.exe that another program set is left alone. "Start with Windows"
+# goes too when it starts the installed copy; one that starts another copy (bin) stays.
 #
-# -IfeoRoots, -InstallDir and -DataDir are for tests\test_install.ps1 only.
+# -IfeoRoots, -InstallDir, -DataDir, -RunKey and -ApprovedKey are for tests\test_install.ps1 only.
 param(
     [string[]]$IfeoRoots = @(
         'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options',
         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'),
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'BetterVolumeMixer'),
-    [string]$DataDir = (Join-Path $env:LOCALAPPDATA 'BetterVolumeMixer')
+    [string]$DataDir = (Join-Path $env:LOCALAPPDATA 'BetterVolumeMixer'),
+    [string]$RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
+    [string]$ApprovedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,7 +46,13 @@ foreach ($root in $IfeoRoots) {
     if ($k.ValueCount -eq 0 -and $k.SubKeyCount -eq 0) { Remove-Item $key }
 }
 
-Stop-Mixer (Join-Path $InstallDir 'BetterVolumeMixer.exe')
+$exe = Join-Path $InstallDir 'BetterVolumeMixer.exe'
+if ((Get-ItemProperty $RunKey -Name BetterVolumeMixer -ErrorAction SilentlyContinue).BetterVolumeMixer -eq "`"$exe`" /tray") {
+    Remove-ItemProperty $RunKey -Name BetterVolumeMixer
+    Remove-ItemProperty $ApprovedKey -Name BetterVolumeMixer -ErrorAction SilentlyContinue   # Task Manager's switch for it
+}
+
+Stop-Mixer $exe
 if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
 if (Test-Path $DataDir) { Remove-Item -Recurse -Force $DataDir }
 

@@ -1,9 +1,10 @@
 // Better Volume Mixer: a replacement for the Windows 10 Volume Mixer (SndVol.exe).
 //
-// Arguments are ignored. When installed in place of SndVol.exe (install.ps1), Windows starts this
-// program with SndVol's path and switches as arguments, and every way of opening the old mixer
-// opens this one. Only one copy runs per desktop; starting it again brings its window to the
-// front, also when the window was closed to the tray icon.
+// When installed in place of SndVol.exe (install.ps1), Windows starts this program with SndVol's
+// path and switches as arguments, which are ignored, and every way of opening the old mixer opens
+// this one. Only one copy runs per desktop; starting it again brings its window to the front, also
+// when the window was closed to the tray icon. "/tray" (what "Start with Windows" runs) starts it
+// with only the tray icon showing, and does nothing when a copy is already running.
 using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -52,12 +53,14 @@ namespace BetterMixer
         [STAThread]
         static int Main(string[] args)
         {
+            bool hidden = Array.Exists(args, delegate(string a) { return string.Equals(a, Startup.HiddenArg, StringComparison.OrdinalIgnoreCase); });
             Mutex mutex = null;
             try
             {
                 bool created;
                 try { mutex = new Mutex(true, MutexName + "." + DesktopName(), out created); }
                 catch (UnauthorizedAccessException) { created = true; }   // held by an elevated copy; run on our own
+                if (!created && hidden) return 0;
                 if (!created)
                 {
                     // Let the running copy take the foreground (it may, since the user just started us).
@@ -81,7 +84,9 @@ namespace BetterMixer
                     Exception ex = e.ExceptionObject as Exception;
                     if (ex != null) Log.Write(ex);
                 };
-                Application.Run(new MixerForm());
+                MixerForm form = new MixerForm();
+                form.StartHidden = hidden;
+                Application.Run(form);
                 return 0;
             }
             finally

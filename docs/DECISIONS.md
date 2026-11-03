@@ -35,9 +35,26 @@ you disagree.
    - Left click opens it, or hides it when it is already in front. The click makes the taskbar the
      foreground window first, so "in front" means "lost the foreground less than 0.5 s before the
      click".
-   - Right-click menu: "Open Volume Mixer" (bold, the default) and "Exit", in the dark or light
-     theme.
-   - The icon appears from the first time the program runs; it does not start with Windows.
+   - Right-click menu: "Open Volume Mixer" (bold, the default), "Start with Windows" (a tick), and
+     "Exit", in the dark or light theme. The stock tick is a black picture that would vanish on the
+     dark menu, so the menu draws its own.
+   - **Start with Windows** (added at your request on 2026-11-03). It is off until you tick it; I
+     did not turn it on for you, since it writes a startup entry to your account. Ticking it adds
+     `"<this exe>" /tray` as `BetterVolumeMixer` under `HKCU\...\CurrentVersion\Run`. With `/tray`
+     only the icon shows at sign-in, and the program does nothing until you open it. A `/tray` start
+     while a copy is running just exits.
+     - The tick is read from the registry each time the menu opens. An entry that starts another
+       copy (say, bin's after you installed) shows unticked; ticking it points it at this copy.
+     - Task Manager's Startup tab can switch the entry off without removing it. It keeps that
+       under `Explorer\StartupApproved\Run`; the format is undocumented. On your machine `02` in the
+       first byte means on and `01`/`03` mean off, so an odd first byte counts as off and shows
+       unticked. Ticking it again removes that switch, so it really starts.
+     - `install.ps1` points an existing entry at the installed copy, and never adds one.
+       `uninstall.ps1` removes the entry (and Task Manager's switch for it) when it starts the
+       installed copy, and keeps one that starts another copy. Both write the `HKCU` of the account
+       they run as. When you elevate with your own account, as usual, that is yours.
+     - A window started hidden never opened, so it has no position to save. Exiting it then leaves
+       your saved position alone.
    - With no taskbar (Explorer not running), X really closes, since there is nothing to hide in.
      If Explorer restarts, the icon comes back.
    - The single-copy lock is now per desktop. With your copy always running, a single lock would
@@ -146,12 +163,16 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - the scroll row;
 - the tray: X and Esc hide, no polling while hidden, opening from the icon, the menu and a second
   start, and Exit;
+- "Start with Windows" against scratch keys: ticking, unticking, an entry for another copy, Task
+  Manager's off switch. Your real startup entry is checked to be unchanged after the run;
+- the real exe started with `/tray`: no window, no second copy, opens when started normally, exits
+  on request, and saves no position when never opened;
 - per-tick latency and the leak check;
 - the real exe started with SndVol's arguments (window in about 140 ms, correct size at 125%,
   second start hands over, X exits when there is no taskbar, exits on the install scripts'
   request);
 - `install.ps1` / `uninstall.ps1` against scratch registry keys, including making a running copy
-  exit cleanly.
+  exit cleanly and their handling of the startup entry.
 
 Not verified:
 
@@ -161,8 +182,11 @@ Not verified:
   are tested separately.
 - **The light theme's look**, and Windows 11.
 - **The tray icon on your real taskbar.** The tests never put one there. They call what a click
-  calls instead, so the icon itself, its tooltip, the right-click menu's look, and the
-  "hide when in front" timing of a real click are untested.
+  calls instead, so the icon itself, its tooltip, and the "hide when in front" timing of a real
+  click are untested. The menu is only seen as a picture drawn off-screen
+  (`tests\out\snapshot-tray-menu.png`), not opened for real.
+- **A real sign-in with "Start with Windows" on.** Testing it would mean signing out. The hidden
+  start itself is tested; that Windows runs the entry, and that the icon appears that early, is not.
 - If you use the registry tweak that brings back the Windows 7 tray flyout (`EnableMtcUvc=0`),
   clicking the speaker runs `SndVol.exe -f`. After installing, that opens this full mixer instead
   of the small flyout.
@@ -175,7 +199,8 @@ Not verified:
   could not move (it is locked), and mute was on for a few milliseconds, then restored and
   verified.
 - Windows remembers a level per exe; for `MixerProbe.exe` it is left at 100%.
-- A scratch key `HKCU\Software\BetterVolumeMixerTest` was created and deleted by the install test.
+- A scratch key `HKCU\Software\BetterVolumeMixerTest` is created and deleted by the install test
+  and the "Start with Windows" test. Your real `Run` key is only read.
 - The real exe the tests run saves its window position under `tests\out` (the
   `BETTERVOLUMEMIXER_DATA` variable, set only for the test processes), so your `window.txt` is
   never touched.

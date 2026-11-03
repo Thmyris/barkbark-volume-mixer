@@ -6,7 +6,8 @@
 # 2. Process start-up baseline: how long an empty .NET Framework exe takes to start.
 # 3. The real BetterVolumeMixer.exe, started the way Windows starts it in place of SndVol.exe:
 #    window time, single copy (a second start hands over and exits), the X button with no taskbar
-#    to hide in, and the exit request the install scripts send.
+#    to hide in, and the exit request the install scripts send. Then the hidden start (/tray) that
+#    "Start with Windows" uses.
 # 4. install.ps1 and uninstall.ps1, against scratch registry keys (tests\test_install.ps1).
 #
 # The real exe runs on its own desktop, so it is a separate copy from one the user has running,
@@ -78,6 +79,22 @@ Report ([int]$h['taskbar'] -eq 0) "real exe: the test desktop has no taskbar, so
 Report ([int]$h['x_closed'] -eq 1) 'real exe: with no taskbar to hide in, the X button exits cleanly' $h['x_closed']
 Report ([int]$h['exit_closed'] -eq 1) 'real exe: exits cleanly on the exit request the install scripts send' $h['exit_closed']
 Report (Test-Path (Join-Path $dataReal 'window.txt')) 'real exe: saves its window position in the folder BETTERVOLUMEMIXER_DATA names' $dataReal
+
+# 3b. The real exe started the way "Start with Windows" starts it (/tray), on a hidden desktop.
+$dataTray = Join-Path $out 'data-tray'
+New-Item -ItemType Directory -Force $dataTray | Out-Null
+$r = Run-Exe (Join-Path $bin 'HiddenDesktop.exe') "tray `"$(Join-Path $bin 'BetterVolumeMixer.exe')`"" 60000 $dataTray
+$line = $r.Out.Trim()
+"INFO hidden start: $line"
+$h = @{}
+foreach ($pair in $line -split ' ') { $k, $v = $pair -split '=', 2; $h[$k] = $v }
+Report ($line -like 'ready_ms=*') 'hidden start: the test ran' $line
+Report ([int]$h['ready_ms'] -ge 0 -and [int]$h['ready_ms'] -le $startupBudgetMs) "hidden start: running within $startupBudgetMs ms" "$($h['ready_ms']) ms"
+Report ([int]$h['hidden_windows'] -eq 0) 'hidden start: no window shows' "$($h['hidden_windows']) visible windows"
+Report ([int]$h['unshown_exit'] -eq 1 -and [int]$h['unshown_saved'] -eq 0) 'hidden start: exits on request without ever opening, and saves no window position' "exited $($h['unshown_exit']), saved $($h['unshown_saved'])"
+Report ([int]$h['tray_again_code'] -eq 0 -and [int]$h['tray_again_windows'] -eq 0) 'hidden start: a second hidden start exits and does not open the running copy' "code $($h['tray_again_code']), $($h['tray_again_windows']) visible windows"
+Report ([int]$h['handover_code'] -eq 0 -and [int]$h['shown_ms'] -ge 0 -and [int]$h['shown_ms'] -le $startupBudgetMs) 'hidden start: starting the program normally opens the hidden copy' "code $($h['handover_code']), shown after $($h['shown_ms']) ms"
+Report ([int]$h['exit_closed'] -eq 1) 'hidden start: exits cleanly on the install scripts'' request' $h['exit_closed']
 
 # 4. install.ps1 / uninstall.ps1 against scratch registry keys and folders.
 & (Join-Path $PSScriptRoot 'test_install.ps1')

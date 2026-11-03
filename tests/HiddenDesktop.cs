@@ -17,6 +17,18 @@
 //
 // Starts <exe> there, prints "pid=<n>" once its window is up, then waits up to <seconds> for it
 // to exit and prints "exit_code=<n>" (or "exit_code=timeout", after ending it).
+//
+//   HiddenDesktop.exe tray <exe>
+//
+// The hidden start that "Start with Windows" uses (<exe> /tray):
+// 1. starts it and asks it to exit before it was ever opened; it must exit and save no window
+//    position (in BETTERVOLUMEMIXER_DATA);
+// 2. starts it again; it must keep running with no visible window;
+// 3. starts "<exe> /tray" once more, which must exit at once and leave the first copy hidden;
+// 4. starts "<exe>", which must hand over: the first copy's window shows;
+// 5. asks the first copy to exit.
+// Prints one line: ready_ms=<n> unshown_exit=<0|1> unshown_saved=<0|1> hidden_windows=<n>
+//                  tray_again_code=<n> tray_again_windows=<n> shown_ms=<n> handover_code=<n> exit_closed=<0|1>
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -74,9 +86,10 @@ static class HiddenDesktop
     static int Main(string[] args)
     {
         bool hold = args.Length > 0 && args[0] == "hold";
+        bool tray = args.Length > 0 && args[0] == "tray";
         if (args.Length < (hold ? 3 : 2))
         {
-            Console.Error.WriteLine("usage: HiddenDesktop <snapshot.png> <exe> [args...]\n       HiddenDesktop hold <seconds> <exe> [args...]");
+            Console.Error.WriteLine("usage: HiddenDesktop <snapshot.png> <exe> [args...]\n       HiddenDesktop hold <seconds> <exe> [args...]\n       HiddenDesktop tray <exe>");
             return 2;
         }
         SetProcessDPIAware();   // real pixel sizes, like the mixer itself
@@ -93,7 +106,7 @@ static class HiddenDesktop
         // belongs to the hidden desktop.
         Thread t = new Thread(delegate()
         {
-            result = hold ? Hold(cmd.ToString(), int.Parse(args[1]) * 1000) : Run(cmd.ToString(), args[0]);
+            result = hold ? Hold(cmd.ToString(), int.Parse(args[1]) * 1000) : tray ? Tray("\"" + args[1] + "\"") : Run(cmd.ToString(), args[0]);
         });
         t.Start();
         t.Join();
@@ -123,6 +136,81 @@ static class HiddenDesktop
             CloseHandle(p.hProcess);
             CloseHandle(p.hThread);
         }
+    }
+
+    static string Tray(string exe)
+    {
+        if (!SetThreadDesktop(desk)) return "error=SetThreadDesktop";
+        string dataDir = Environment.GetEnvironmentVariable("BETTERVOLUMEMIXER_DATA");
+        if (string.IsNullOrEmpty(dataDir)) return "error=BETTERVOLUMEMIXER_DATA not set";
+        string placement = System.IO.Path.Combine(dataDir, "window.txt");
+        if (System.IO.File.Exists(placement)) System.IO.File.Delete(placement);
+
+        PROCESS_INFORMATION unshown = new PROCESS_INFORMATION(), first = new PROCESS_INFORMATION();
+        try
+        {
+            bool unshownExit = Start(exe + " /tray", out unshown) && WaitForListening(unshown.dwProcessId, 10000) >= 0 &&
+                RequestExit(unshown.dwProcessId) && ExitsCleanly(unshown, 5000);
+            bool unshownSaved = System.IO.File.Exists(placement);
+
+            if (!Start(exe + " /tray", out first)) return "error=start " + Marshal.GetLastWin32Error();
+            long readyMs = WaitForListening(first.dwProcessId, 10000);
+            Thread.Sleep(500);   // time enough for a window to show, if it wrongly would
+            int hiddenWindows = Windows(first.dwProcessId).Count;
+
+            uint trayAgainCode = 999;
+            PROCESS_INFORMATION again;
+            if (Start(exe + " /tray", out again))
+            {
+                if (WaitForSingleObject(again.hProcess, 10000) != 0) TerminateProcess(again.hProcess, 1);
+                GetExitCodeProcess(again.hProcess, out trayAgainCode);
+                CloseHandle(again.hProcess);
+                CloseHandle(again.hThread);
+            }
+            Thread.Sleep(300);
+            int trayAgainWindows = Windows(first.dwProcessId).Count;
+
+            Stopwatch sw = Stopwatch.StartNew();
+            uint handoverCode = 999;
+            long shownMs = -1;
+            PROCESS_INFORMATION plain;
+            if (Start(exe, out plain))
+            {
+                if (WaitForWindow(first.dwProcessId, 10000) != IntPtr.Zero) shownMs = sw.ElapsedMilliseconds;
+                if (WaitForSingleObject(plain.hProcess, 10000) != 0) TerminateProcess(plain.hProcess, 1);
+                GetExitCodeProcess(plain.hProcess, out handoverCode);
+                CloseHandle(plain.hProcess);
+                CloseHandle(plain.hThread);
+            }
+            bool exitClosed = RequestExit(first.dwProcessId) && ExitsCleanly(first, 5000);
+            return string.Format("ready_ms={0} unshown_exit={1} unshown_saved={2} hidden_windows={3} tray_again_code={4} " +
+                "tray_again_windows={5} shown_ms={6} handover_code={7} exit_closed={8}",
+                readyMs, unshownExit ? 1 : 0, unshownSaved ? 1 : 0, hiddenWindows, trayAgainCode, trayAgainWindows, shownMs,
+                handoverCode, exitClosed ? 1 : 0);
+        }
+        finally
+        {
+            foreach (PROCESS_INFORMATION p in new PROCESS_INFORMATION[] { unshown, first })
+            {
+                if (p.hProcess == IntPtr.Zero) continue;
+                if (WaitForSingleObject(p.hProcess, 0) != 0) TerminateProcess(p.hProcess, 1);
+                CloseHandle(p.hProcess);
+                CloseHandle(p.hThread);
+            }
+        }
+    }
+
+    // Milliseconds until the copy listens for the exit request (its window exists, shown or not); -1 if it never does.
+    static long WaitForListening(int pid, int timeoutMs)
+    {
+        Stopwatch sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < timeoutMs)
+        {
+            EventWaitHandle e;
+            if (EventWaitHandle.TryOpenExisting(@"Local\BetterVolumeMixer.Exit." + pid, out e)) { e.Dispose(); return sw.ElapsedMilliseconds; }
+            Thread.Sleep(5);
+        }
+        return -1;
     }
 
     static IntPtr WaitForWindow(int pid, int timeoutMs)

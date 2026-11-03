@@ -18,6 +18,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using BetterMixer;
+using Microsoft.Win32;
 
 static class MixerTests
 {
@@ -42,6 +43,9 @@ static class MixerTests
     static readonly List<string> probeTags = new List<string>();
     static readonly Dictionary<string, int> probePids = new Dictionary<string, int>();
     static volatile bool exitClicked, closedByExit;
+    // "Start with Windows" writes here in tests, never to the real Run key.
+    const string ScratchKey = @"Software\BetterVolumeMixerTest";
+    static string realStartupBefore;
 
     [STAThread]
     static int Main(string[] args)
@@ -54,6 +58,9 @@ static class MixerTests
         QuietWindows.Install();
         MixerForm.TestMode = true;
         MixerForm.DataDir = Path.Combine(outDir, "data");
+        realStartupBefore = RealStartup();
+        Startup.RunKey = ScratchKey + @"\Run";
+        Startup.ApprovedKey = ScratchKey + @"\Approved";
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 
@@ -102,6 +109,7 @@ static class MixerTests
             Step("meter", TestMeter);
             Step("snapshot", TestSnapshot);
             Step("tray", TestTray);
+            Step("start with windows", TestStartWithWindows);
             Step("leak", TestLeak);
         }
         catch (Exception ex) { Fail("harness", ex.ToString()); }
@@ -122,6 +130,9 @@ static class MixerTests
                         changed.Count == 0, string.Join("; ", changed.ToArray()));
                     Info("real sessions at the start: " + string.Join("; ", new List<string>(realBefore.Values).ToArray()));
                 });
+            string realStartupAfter = RealStartup();
+            Check("start with windows", "your real startup entry is untouched", realStartupAfter == realStartupBefore,
+                realStartupBefore + " -> " + realStartupAfter);
             Check("focus", "no window of the test took the foreground (" + QuietWindows.ForegroundHits + " hits, " +
                 QuietWindows.RefusedActivations + " activations refused)",
                 QuietWindows.ForegroundHits == 0 && !QuietWindows.ForegroundIsSelf(),
@@ -536,11 +547,11 @@ static class MixerTests
         string setup = Ui(delegate
         {
             List<string> items = new List<string>();
-            foreach (ToolStripItem i in form.TrayMenu.Items) items.Add(i.Text);
+            foreach (ToolStripItem i in form.TrayMenu.Items) items.Add(i is ToolStripSeparator ? "-" : i.Text);
             return form.Tray.Text + " | " + string.Join(", ", items.ToArray()) + " | icon " +
                 (form.Tray.Icon != null ? form.Tray.Icon.Width + "px" : "none") + " | on the taskbar " + form.Tray.Visible;
         });
-        string want = "Volume Mixer | Open Volume Mixer, Exit | icon " + SystemInformation.SmallIconSize.Width + "px | on the taskbar False";
+        string want = "Volume Mixer | Open Volume Mixer, Start with Windows, -, Exit | icon " + SystemInformation.SmallIconSize.Width + "px | on the taskbar False";
         Check("tray", "tray icon and its menu are ready (the test's own icon stays off your taskbar)", setup == want, setup);
 
         long ms;
@@ -580,6 +591,87 @@ static class MixerTests
         bool listening = EventWaitHandle.TryOpenExisting(MixerForm.ExitEventName(Process.GetCurrentProcess().Id), out request);
         if (listening) request.Dispose();
         Check("tray", "it listens for the exit request the install scripts send", listening, MixerForm.ExitEventName(Process.GetCurrentProcess().Id));
+    }
+
+    // Against scratch keys: Main points Startup.RunKey and ApprovedKey there before the window exists.
+    static void TestStartWithWindows()
+    {
+        string want = "\"" + Application.ExecutablePath + "\" /tray";
+        try
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(ScratchKey, false);
+            string before = Ticked();
+            Click("Start with Windows");
+            Check("start with windows", "ticking it adds a startup entry that starts this exe hidden in the tray",
+                before == "False" && Ticked() == "True" && ScratchValue(Startup.RunKey) as string == want,
+                before + " -> " + Ticked() + ", " + ScratchValue(Startup.RunKey));
+
+            SetScratchValue(Startup.ApprovedKey, new byte[] { 3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8 }, RegistryValueKind.Binary);
+            string switchedOff = Ticked();
+            Click("Start with Windows");
+            Check("start with windows", "switched off in Task Manager shows unticked; ticking it clears that switch",
+                switchedOff == "False" && Ticked() == "True" && ScratchValue(Startup.ApprovedKey) == null && ScratchValue(Startup.RunKey) as string == want,
+                switchedOff + " -> " + Ticked());
+
+            SetScratchValue(Startup.RunKey, "\"C:\\Other\\BetterVolumeMixer.exe\" /tray", RegistryValueKind.String);
+            string other = Ticked();
+            Click("Start with Windows");
+            Check("start with windows", "an entry that starts another copy shows unticked; ticking it points the entry here",
+                other == "False" && Ticked() == "True" && ScratchValue(Startup.RunKey) as string == want, other + " -> " + Ticked());
+
+            SaveMenuSnapshot("snapshot-tray-menu.png");
+            Click("Start with Windows");
+            Check("start with windows", "unticking it removes the entry", Ticked() == "False" && ScratchValue(Startup.RunKey) == null, Ticked());
+        }
+        finally { Registry.CurrentUser.DeleteSubKeyTree(ScratchKey, false); }
+    }
+
+    static string Ticked()
+    {
+        return Ui(delegate { form.UpdateTrayMenu(); return ((ToolStripMenuItem)MenuItem("Start with Windows")).Checked.ToString(); });
+    }
+
+    static void Click(string item) { Ui(delegate { MenuItem(item).PerformClick(); return 0; }); }
+
+    static object ScratchValue(string key)
+    {
+        using (RegistryKey k = Registry.CurrentUser.OpenSubKey(key)) return k != null ? k.GetValue(Startup.ValueName) : null;
+    }
+
+    static void SetScratchValue(string key, object value, RegistryValueKind kind)
+    {
+        using (RegistryKey k = Registry.CurrentUser.CreateSubKey(key)) k.SetValue(Startup.ValueName, value, kind);
+    }
+
+    // The real entry and Task Manager's switch for it, to check the tests leave them as they were.
+    static string RealStartup()
+    {
+        string s = "";
+        foreach (string key in new string[] { @"Software\Microsoft\Windows\CurrentVersion\Run", @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" })
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(key))
+            {
+                object v = k != null ? k.GetValue(Startup.ValueName) : null;
+                s += (v is byte[] ? BitConverter.ToString((byte[])v) : v == null ? "(none)" : v.ToString()) + "; ";
+            }
+        return s;
+    }
+
+    // The tray menu as it would open (never shown in tests), for a look at its colors and check mark.
+    static void SaveMenuSnapshot(string name)
+    {
+        Ui(delegate
+        {
+            form.UpdateTrayMenu();
+            ContextMenuStrip m = form.TrayMenu;
+            Size size = m.GetPreferredSize(Size.Empty);
+            m.Size = size;
+            using (Bitmap b = new Bitmap(size.Width, size.Height))
+            {
+                m.DrawToBitmap(b, new Rectangle(Point.Empty, size));
+                b.Save(Path.Combine(outDir, name), ImageFormat.Png);
+            }
+            return 0;
+        });
     }
 
     static ToolStripItem MenuItem(string text)

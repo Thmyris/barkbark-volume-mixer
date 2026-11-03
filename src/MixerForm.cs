@@ -61,8 +61,10 @@ namespace BetterMixer
         readonly ToolTip tips = new ToolTip();
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
+        ToolStripMenuItem startItem;
         int deactivatedAt = Environment.TickCount - 100000;
         bool inFrontAtTrayClick;
+        bool loaded;   // shown at least once, so it has a real position to save
         System.Threading.EventWaitHandle exitEvent;
         System.Threading.RegisteredWaitHandle exitWait;
 
@@ -74,6 +76,8 @@ namespace BetterMixer
         Size sizeAtResizeBegin;
 
         public int ShowRequests;   // how often another copy asked this one to come forward
+        // Started by "Start with Windows" (/tray): only the tray icon shows until it is opened.
+        public bool StartHidden;
 
         public MixerForm()
         {
@@ -259,6 +263,20 @@ namespace BetterMixer
         {
             base.OnHandleCreated(e);
             theme.ApplyTitleBar(Handle);
+            if (exitEvent == null) ListenForExitRequest();
+        }
+
+        // A hidden start still makes the window's handle, so a second start (ShowMessage), Explorer's
+        // TaskbarCreated and the exit request all reach it. Load runs on the first real show.
+        protected override void SetVisibleCore(bool value)
+        {
+            if (value && StartHidden)
+            {
+                StartHidden = false;
+                if (!IsHandleCreated) CreateHandle();
+                value = false;
+            }
+            base.SetVisibleCore(value);
         }
 
         protected override bool ShowWithoutActivation { get { return TestMode; } }
@@ -332,8 +350,8 @@ namespace BetterMixer
                 Bounds = new Rectangle(wa.X + (wa.Width - width) / 2, wa.Y + (wa.Height - h) / 2, width, h);
             }
             KeepOnScreen();
+            loaded = true;
             timer.Start();
-            ListenForExitRequest();
         }
 
         // Wide enough for every channel, up to 90% of the screen.
@@ -404,6 +422,7 @@ namespace BetterMixer
 
         void SavePlacement()
         {
+            if (!loaded) return;   // started hidden and never opened: keep the saved position
             try
             {
                 Rectangle b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
@@ -464,8 +483,13 @@ namespace BetterMixer
             ToolStripMenuItem open = new ToolStripMenuItem("Open Volume Mixer", null, delegate { ShowMixer(); });
             open.Font = new Font(trayMenu.Font, FontStyle.Bold);
             trayMenu.Items.Add(open);
+            startItem = new ToolStripMenuItem("Start with Windows", null, delegate { ToggleStartWithWindows(); });
+            trayMenu.Items.Add(startItem);
+            trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(new ToolStripMenuItem("Exit", null, delegate { Close(); }));
             trayMenu.ShowImageMargin = false;
+            trayMenu.ShowCheckMargin = true;
+            trayMenu.Opening += delegate { UpdateTrayMenu(); };
             tray.ContextMenuStrip = trayMenu;
             tray.Text = "Volume Mixer";
             int size = SystemInformation.SmallIconSize.Width;
@@ -493,6 +517,20 @@ namespace BetterMixer
         }
 
         static bool TaskbarPresent() { return FindWindowW("Shell_TrayWnd", null) != IntPtr.Zero; }
+
+        // Read each time the menu opens: Task Manager can switch it off meanwhile.
+        internal void UpdateTrayMenu()
+        {
+            try { startItem.Checked = Startup.IsOn(Application.ExecutablePath); }
+            catch (Exception ex) { Log.Write(ex); }
+        }
+
+        void ToggleStartWithWindows()
+        {
+            try { Startup.Set(Application.ExecutablePath, !Startup.IsOn(Application.ExecutablePath)); }
+            catch (Exception ex) { Log.Write(ex); }
+            UpdateTrayMenu();
+        }
 
         // A left click opens the mixer, or hides it when it was already in front.
         internal void TrayClicked(bool mixerWasInFront)
