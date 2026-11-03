@@ -89,6 +89,7 @@ static class MixerTests
             Step("keyboard", TestKeyboard);
             Step("changes made elsewhere", TestExternalChanges);
             Step("app exits", TestRemoval);
+            Step("shared session", TestSharedSession);
             Step("device level", TestDeviceLevel);
             Step("device switch", TestDeviceSwitch);
             Step("second copy", TestShowMessage);
@@ -192,9 +193,16 @@ static class MixerTests
                 return "";
             });
             if (store.Length > 0)
-                Check("helpers", "Store app without an exe icon gets its package logo (" + Path.GetFileName(store) + ")",
+                Check("helpers", "a Store app gets its exe icon or its package logo (" + Path.GetFileName(store) + ")",
                     Hash(ic.Get("exe:" + store, 32)) != generic, store);
             else Info("no Store app has a session now; package logo check skipped");
+
+            // Every app that has a session now gets a channel (nothing Windows lists is hidden).
+            Dictionary<string, string> live = Independent.AllSessions();
+            int shownSessions = Ui(delegate { form.PollNow(); int n = 0; foreach (AppGroup g in form.Mixer.Groups) n += g.Sessions.Count; return n; });
+            int liveHere = Independent.LiveSessionCount();
+            Check("helpers", "every live session on the device is shown", shownSessions == liveHere,
+                shownSessions + " shown, " + liveHere + " live (" + live.Count + " on all devices)");
         }
     }
 
@@ -360,6 +368,36 @@ static class MixerTests
         Check("app exits", "its channel goes away within 1000 ms", gone && ms <= 1000, gone ? ms + " ms" : "still there");
         string d = Ui(delegate { ChannelStrip s = StripOf(probePids["D"]); return s != null ? s.Title : ""; });
         Info("after the first probe left, the second one's channel is named '" + d + "'");
+    }
+
+    // One session used by two processes (as WhatsApp Desktop's is): Windows reports it with
+    // AUDCLNT_S_NO_SINGLE_PROCESS and the PID of the process that made it.
+    static void TestSharedSession()
+    {
+        const string name = "BVM Shared Session";
+        Guid shared = Guid.NewGuid();
+        int x1 = StartProbe("X1", name, Guid.Empty, shared);
+        int x2 = StartProbe("X2", null, Guid.Empty, shared);
+        long ms;
+        bool shown = WaitUntil(delegate { return Ui(delegate { return StripTitled(name) != null; }); }, 3000, out ms);
+        string multi = Ui(delegate { AppGroup g = GroupOf(x1); return g != null ? g.Sessions.Count + " " + g.Sessions[0].MultiProcess : "none"; });
+        Check("shared session", "a session shared by two processes gets one channel", shown && multi == "1 True", multi);
+
+        StopProbe("X1");
+        try { using (Process p = Process.GetProcessById(x1)) p.WaitForExit(5000); } catch (ArgumentException) { }
+        Thread.Sleep(800);   // a few app list polls
+        bool stays = Ui(delegate { return StripTitled(name) != null; });
+        Check("shared session", "it stays while another process still uses it, after the one that made it exits", stays, "");
+
+        StopProbe("X2");
+        bool gone = WaitUntil(delegate { return Ui(delegate { return StripTitled(name) == null; }); }, 3000, out ms);
+        Check("shared session", "it goes when the last process leaves", gone, gone ? ms + " ms" : "still there");
+    }
+
+    static ChannelStrip StripTitled(string title)
+    {
+        foreach (ChannelStrip s in form.Strips) if (s.Title == title) return s;
+        return null;
     }
 
     static void TestDeviceLevel()
@@ -565,15 +603,17 @@ static class MixerTests
 
     // ---- probes ----
 
-    static int StartProbe(string tag, string name, Guid grouping)
+    static int StartProbe(string tag, string name, Guid grouping) { return StartProbe(tag, name, grouping, Guid.Empty); }
+
+    static int StartProbe(string tag, string name, Guid grouping, Guid shared)
     {
         string dir = Path.Combine(outDir, "probes");
         Directory.CreateDirectory(dir);
         foreach (string f in new string[] { tag + ".ready", tag + ".stop" })
             if (File.Exists(Path.Combine(dir, f))) File.Delete(Path.Combine(dir, f));
         string probe = Path.Combine(binDir, "MixerProbe.exe");
-        string args = string.Format("detach \"{0}\" hold \"{1}\" {2} \"{3}\" {4} 300", probe, dir, tag,
-            name ?? "-", grouping == Guid.Empty ? "-" : grouping.ToString());
+        string args = string.Format("detach \"{0}\" hold \"{1}\" {2} \"{3}\" {4} 300 {5}", probe, dir, tag,
+            name ?? "-", grouping == Guid.Empty ? "-" : grouping.ToString(), shared == Guid.Empty ? "" : shared.ToString());
         ProcessStartInfo psi = new ProcessStartInfo(probe, args);
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
@@ -762,6 +802,12 @@ static class Independent
         finally { CoreAudio.Release(ev); CoreAudio.Release(dev); }
     }
 
+    // Sessions on the default device that belong to a running process (or to several, or are System Sounds).
+    public static int LiveSessionCount()
+    {
+        return With(-1, null, 0);
+    }
+
     // Every live session on every output device except the test probes: instance id -> "exe level mute".
     public static Dictionary<string, string> AllSessions()
     {
@@ -803,7 +849,8 @@ static class Independent
         return result;
     }
 
-    // Runs f on the live sessions of pid on the default device.
+    // Runs f on the first live session of pid on the default device. With pid -1 and no f, counts
+    // the live sessions instead (System Sounds, shared ones, and those of running processes).
     static T With<T>(int pid, Func<IAudioSessionControl2, T> f, T none)
     {
         IMMDevice dev;
@@ -812,6 +859,7 @@ static class Independent
         IAudioSessionEnumerator se;
         T result = none;
         bool found = false;
+        int count = 0;
         if (mgr.GetSessionEnumerator(out se) == 0)
         {
             int n;
@@ -822,16 +870,35 @@ static class Independent
                 if (se.GetSession(i, out o) != 0) continue;
                 IAudioSessionControl2 c = (IAudioSessionControl2)o;
                 int p, state;
-                c.GetProcessId(out p);
+                int hr = c.GetProcessId(out p);
                 c.GetState(out state);
-                if (!found && p == pid && state != CoreAudio.AudioSessionStateExpired) { result = f(c); found = true; }
+                if (state != CoreAudio.AudioSessionStateExpired)
+                {
+                    if (f == null)
+                    {
+                        string id;
+                        c.GetSessionInstanceIdentifier(out id);
+                        bool shared = hr == CoreAudio.AUDCLNT_S_NO_SINGLE_PROCESS || (id != null && id.EndsWith("%b#"));
+                        if (c.IsSystemSoundsSession() == 0 || shared || Running(p)) count++;
+                    }
+                    else if (!found && p == pid) { result = f(c); found = true; }
+                }
                 CoreAudio.Release(o);
             }
             CoreAudio.Release(se);
         }
         CoreAudio.Release(mgr);
         CoreAudio.Release(dev);
+        if (f == null) return (T)(object)count;
         return result;
+    }
+
+    static bool Running(int pid)
+    {
+        try { using (Process p = Process.GetProcessById(pid)) return !p.HasExited; }
+        catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (System.ComponentModel.Win32Exception) { return true; }   // running, but may not be opened
     }
 
     public static float Volume(int pid)

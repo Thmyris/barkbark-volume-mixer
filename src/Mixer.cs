@@ -23,7 +23,8 @@ namespace BetterMixer
         public readonly long Order;         // when this mixer first saw it; keeps slider order stable
         public readonly int Pid;
         public readonly bool IsSystem;      // the "System Sounds" session
-        public readonly ProcInfo Proc;      // null for System Sounds
+        public bool MultiProcess;           // shared by several processes; Pid is the one that made it
+        public readonly ProcInfo Proc;      // null for System Sounds, and when Windows gives no PID
         public Guid Grouping;
         public string DisplayName = "";     // resolved; "" when the app set none
         public string IconPath = "";        // as the app set it; "" when none
@@ -33,12 +34,13 @@ namespace BetterMixer
         ISimpleAudioVolume volume;
         IAudioMeterInformation meter;
 
-        public Session(string instanceId, long order, int pid, bool isSystem, ProcInfo proc)
+        public Session(string instanceId, long order, int pid, bool isSystem, bool multiProcess, ProcInfo proc)
         {
             InstanceId = instanceId;
             Order = order;
             Pid = pid;
             IsSystem = isSystem;
+            MultiProcess = multiProcess;
             Proc = proc;
         }
 
@@ -82,7 +84,10 @@ namespace BetterMixer
             {
                 int state;
                 if (control.GetState(out state) != 0 || state == CoreAudio.AudioSessionStateExpired) { Gone = true; return; }
-                if (Proc != null && !Proc.Alive) { Gone = true; return; }
+                // A shared session outlives the process that made it; Windows expires it when the last one leaves.
+                int pid;
+                if (control.GetProcessId(out pid) == CoreAudio.AUDCLNT_S_NO_SINGLE_PROCESS) MultiProcess = true;
+                if (Proc != null && !MultiProcess && !Proc.Alive) { Gone = true; return; }
                 Guid g;
                 if (control.GetGroupingParam(out g) == 0) Grouping = g;
                 string s;
@@ -385,10 +390,15 @@ namespace BetterMixer
             if (ignored.Contains(id)) return false;
             int state, pid;
             if (c.GetState(out state) != 0 || state == CoreAudio.AudioSessionStateExpired) return false;
-            if (c.GetProcessId(out pid) != 0) pid = 0;
+            // A session shared by several processes answers with a success code other than S_OK.
+            // One made for sharing says so in its id from the start ("...%b#" where a PID would be),
+            // even while only one process uses it.
+            int hr = c.GetProcessId(out pid);
+            if (hr < 0) pid = 0;
+            bool multi = hr == CoreAudio.AUDCLNT_S_NO_SINGLE_PROCESS || id.EndsWith("%b#", StringComparison.Ordinal);
             bool isSystem = c.IsSystemSoundsSession() == 0;
-            ProcInfo proc = isSystem ? null : procs.Get(pid);
-            if (proc != null && !proc.Alive) { ignored.Add(id); return false; }
+            ProcInfo proc = isSystem || pid == 0 ? null : procs.Get(pid);
+            if (proc != null && !multi && !proc.Alive) { ignored.Add(id); return false; }
             long order;
             if (!firstSeen.TryGetValue(id, out order))
             {
@@ -396,7 +406,7 @@ namespace BetterMixer
                 order = nextOrder++;
                 firstSeen[id] = order;
             }
-            Session s = new Session(id, order, pid, isSystem, proc);
+            Session s = new Session(id, order, pid, isSystem, multi, proc);
             s.Attach(c);
             sessions[id] = s;
             return true;
@@ -455,13 +465,15 @@ namespace BetterMixer
                 if (icon.Length == 0 && s.IconPath.Length > 0) icon = s.IconPath;
                 if (s.Proc != null && exe.Length == 0 && s.Proc.ExePath.Length > 0) exe = s.Proc.ExePath;
                 string line = s.IsSystem ? "Windows system sounds"
-                    : (s.Proc != null && s.Proc.ExePath.Length > 0 ? s.Proc.ExePath : "PID " + s.Pid) + "  (PID " + s.Pid + ")";
+                    : s.Pid == 0 ? "Unknown process"
+                    : (s.Proc != null && s.Proc.ExePath.Length > 0 ? s.Proc.ExePath : "PID " + s.Pid) + "  (PID " + s.Pid +
+                      (s.MultiProcess ? ", shared with other processes" : "") + ")";
                 if (!lines.Contains(line)) lines.Add(line);
             }
             if (name.Length == 0)
             {
                 Session first = g.Sessions[0];
-                name = g.IsSystem ? "System Sounds" : first.Proc != null ? first.Proc.Description : "Process " + first.Pid;
+                name = g.IsSystem ? "System Sounds" : first.Proc != null ? first.Proc.Description : "Unknown app";
             }
             g.Name = name;
             g.IconSource = icon.Length > 0 ? icon : "exe:" + exe;

@@ -140,6 +140,8 @@ namespace BetterMixer
         public const int AudioSessionStateInactive = 0;
         public const int AudioSessionStateActive = 1;
         public const int AudioSessionStateExpired = 2;
+        public const int AUDCLNT_S_NO_SINGLE_PROCESS = 0x08890013;   // GetProcessId: a session of several processes
+        public const uint AUDCLNT_STREAMFLAGS_CROSSPROCESS = 0x00010000;
 
         public static readonly PropertyKey FriendlyNameKey = MakeKey("a45c254e-df1c-4efd-8020-67d146a850e0", 14);
         public static readonly PropertyKey DeviceDescKey = MakeKey("a45c254e-df1c-4efd-8020-67d146a850e0", 2);
