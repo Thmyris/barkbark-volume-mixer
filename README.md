@@ -11,7 +11,7 @@ without the stale sliders, the missing apps and the sliders that move when you t
 - The device's level, mute and peak meter, then one channel per app.
 - Two looks, switched with the button at the top right: columns (vertical sliders side by side,
   scrolling sideways) or rows (one app per line with a horizontal slider, scrolling down). The
-  choice is kept in `settings.txt`.
+  choice is kept in `settings.txt`, with the device volumes the mixer sets itself.
 - Every channel shows its level as a number, and has a mute button and a peak meter. An app's
   meter shows what it sends on, after its own level.
 - Apps appear within about a quarter second of making a session, and leave as soon as the app exits.
@@ -23,7 +23,8 @@ without the stale sliders, the missing apps and the sliders that move when you t
 - Windows playing a microphone ("Listen to this device", a Bluetooth hands-free call) shows only
   while it plays.
 - A device whose level Windows cannot change (some headsets report a 0 dB to 0 dB range and are
-  set with their own dial) shows a greyed level; its mute button still works.
+  set with their own dial) gets the mixer's own volume: its slider turns every app on it down
+  together, like a device volume, while each app keeps its own number.
 - Follows the Windows dark/light app mode and accent color.
 
 Mouse: click or drag a slider; the wheel moves the channel under the pointer by 2; Shift+wheel, or

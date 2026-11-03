@@ -111,6 +111,7 @@ static class MixerTests
             Step("shared session", TestSharedSession);
             Step("device level", TestDeviceLevel);
             Step("device switch", TestDeviceSwitch);
+            Step("device gain", TestDeviceGain);
             Step("second copy", TestShowMessage);
             Step("window size", TestWindowFits);
             Step("scrolling", TestScrolling);
@@ -544,16 +545,11 @@ static class MixerTests
         string def = Ui(delegate { return form.Mixer.DefaultId; });
         float min, max;
         Independent.Range(def, out min, out max);
+        // Never moved here: on a locked default device that would turn down the device being
+        // listened on (the mixer's own volume). TestDeviceGain tests that on another device.
         bool defLocked = Ui(delegate { return form.Mixer.MasterLocked; });
-        Check("device level", "a device whose level Windows cannot change is shown locked (default: " + min + " to " + max + " dB)",
-            defLocked == (max - min < 0.01f) && Ui(delegate { return form.DeviceStrip.LevelLocked; }) == defLocked, defLocked.ToString());
-        if (defLocked)
-        {
-            int shown = Ui(delegate { return form.DeviceStrip.Percent; });
-            Ui(delegate { form.DeviceStrip.UserSetPercent(shown > 50 ? 10 : 90); form.DeviceStrip.Wheel(-120); return 0; });
-            Thread.Sleep(100);
-            Check("device level", "a locked level ignores the mouse and wheel", Ui(delegate { return form.DeviceStrip.Percent; }) == shown, "");
-        }
+        Check("device level", "a device whose level Windows cannot change is recognised, and its slider stays usable (default: " + min + " to " + max + " dB)",
+            defLocked == (max - min < 0.01f) && !Ui(delegate { return form.DeviceStrip.LevelLocked; }), defLocked.ToString());
 
         // The write path, on a device whose level can change. A device other than the default is
         // preferred, so the one being listened on is left alone.
@@ -894,7 +890,7 @@ static class MixerTests
             bool right = WaitUntil(delegate { return Near(Independent.Volume(pid), 0.71f); }, 1000, out ms);
             Check("rows look", "clicking a row's slider sets that level, and Right adds 1", clicked && right, Independent.Volume(pid).ToString(CultureInfo.InvariantCulture));
 
-            string saved = File.ReadAllText(Path.Combine(MixerForm.DataDir, "settings.txt")).Trim();
+            string saved = Settings.Get("look") == "rows" && File.ReadAllText(Path.Combine(MixerForm.DataDir, "settings.txt")).Contains("look=rows") ? "look=rows" : File.ReadAllText(Path.Combine(MixerForm.DataDir, "settings.txt"));
             Check("rows look", "the choice is saved", saved == "look=rows", saved);
 
             Size before = Ui(delegate { return form.Size; });
@@ -922,7 +918,7 @@ static class MixerTests
             foreach (ChannelStrip s in form.Strips) cols &= !s.Rows;
             return form.RowsLook + " " + cols;
         });
-        string savedBack = File.ReadAllText(Path.Combine(MixerForm.DataDir, "settings.txt")).Trim();
+        string savedBack = File.ReadAllText(Path.Combine(MixerForm.DataDir, "settings.txt")).Contains("look=columns") ? "look=columns" : File.ReadAllText(Path.Combine(MixerForm.DataDir, "settings.txt"));
         Check("rows look", "switching back gives columns again, and saves that", back == "False True" && savedBack == "look=columns", back + ", " + savedBack);
     }
 
@@ -1064,6 +1060,143 @@ static class MixerTests
             if (shownBefore != target.Id && shownBefore.Length > 0) Ui(delegate { form.PickDevice(shownBefore); return 0; });
             if (followBefore) Ui(delegate { form.PickDevice(form.Mixer.DefaultId); return 0; });
         }
+    }
+
+    // The mixer's own volume for a device Windows cannot set. Never on a real locked device (the
+    // one being listened on): another device is treated as locked (Mixer.ForceLocked), and every
+    // session's channel volumes there are recorded first and put back after.
+    static void TestDeviceGain()
+    {
+        string def = Ui(delegate { return form.Mixer.DefaultId; });
+        string x = null;
+        int fewest = int.MaxValue;
+        foreach (DeviceInfo d in Ui(delegate { return new List<DeviceInfo>(form.Mixer.Devices); }))
+        {
+            float min, max;
+            Independent.Range(d.Id, out min, out max);
+            if (d.Id == def || max - min < 0.01f) continue;   // not the default, not a really locked one
+            int n = Independent.SessionStates(d.Id).Count;
+            if (n < fewest) { fewest = n; x = d.Id; }
+        }
+        if (x == null) { Info("no second device that can be changed; the device gain test is skipped"); return; }
+        Dictionary<string, Independent.SessionState> saved = Independent.SessionStates(x);
+        float endpointBefore; bool endpointMute;
+        Independent.Master(x, out endpointBefore, out endpointMute);
+        try
+        {
+            Mixer.ForceLocked = x;
+            Ui(delegate { form.PickDevice(x); return 0; });
+            int g = StartTone("G", x, 0f, 60);   // silent: writes zeros
+            long ms;
+            WaitUntil(delegate { return StripOf(g) != null; }, 2000, out ms);
+            float masterBefore = Independent.SessionStates(x).Count > 0 ? StateOf(x, g).Master : -1;
+            string shown = Ui(delegate { return form.DeviceStrip.Percent + " " + form.DeviceStrip.LevelLocked; });
+            GuardLocked(x);
+            Ui(delegate { form.DeviceStrip.UserSetPercent(50); return 0; });
+            Independent.SessionState after = StateOf(x, g);
+            float endpointAfter; bool m2;
+            Independent.Master(x, out endpointAfter, out m2);
+            string ok = Ui(delegate { return form.DeviceStrip.Percent + " " + StripOf(g).Percent; });
+            Check("device gain", "a device Windows cannot set gets the mixer's own volume: at 50 its apps' channel volumes are 0.5, their own levels and the device's Windows level stay",
+                shown == "100 False" && after != null && Array.TrueForAll(after.Channels, delegate(float v) { return Math.Abs(v - 0.5f) < 0.001f; }) &&
+                Math.Abs(after.Master - masterBefore) < 0.001f && Math.Abs(endpointAfter - endpointBefore) < 0.001f && ok.StartsWith("50 "),
+                "before " + shown + "; channels " + (after != null ? string.Join("/", Array.ConvertAll(after.Channels, delegate(float v) { return v.ToString("0.00", CultureInfo.InvariantCulture); })) : "none") +
+                ", app level " + masterBefore + " -> " + (after != null ? after.Master : -1) + ", device " + endpointBefore + " -> " + endpointAfter + ", device/app shown " + ok);
+
+            int g2 = StartTone("G2", x, 0f, 60);
+            Stopwatch sw = Stopwatch.StartNew();
+            bool quick = WaitUntil(delegate { float[] c = Independent.Channels(x, g2); return c != null && Math.Abs(c[0] - 0.5f) < 0.001f; }, 2000, out ms);
+            Check("device gain", "a new app on it gets that volume at once, within " + ReactionBudgetMs + " ms of being ready", quick && ms <= ReactionBudgetMs, ms + " ms");
+
+            string stored = Settings.Get("gain." + x);
+            Check("device gain", "the volume is saved", stored == "0.50", stored ?? "(none)");
+            StopProbe("G");
+            StopProbe("G2");
+
+            if (soundDevice != null) GainWithSound();
+        }
+        finally
+        {
+            // Straight to the mixer's own volume: a device slider would set a Windows device level
+            // if the device shown were not the one treated as locked.
+            Ui(delegate { form.Mixer.Gains.Set(x, 1f); return 0; });
+            Mixer.ForceLocked = null;
+            Ui(delegate { form.PickDevice(def); form.Mixer.PollDevices(); return 0; });
+            Independent.RestoreChannels(x, saved);
+            string off = ChannelsOff(x, saved);
+            Check("device gain", "every session's channel volumes on that device are back as they were", off.Length == 0, off);
+        }
+    }
+
+    // On the sound device treated as locked: a -30 dBFS tone reads -30 dB on the device meter at
+    // 100 and -36 dB at 50; the app's number and its meter stay.
+    static void GainWithSound()
+    {
+        DeviceInfo target = Ui(delegate
+        {
+            foreach (DeviceInfo d in form.Mixer.Devices) if (d.Name.IndexOf(soundDevice, StringComparison.OrdinalIgnoreCase) >= 0) return d;
+            return null;
+        });
+        if (target == null) { Info("no output device named like '" + soundDevice + "'; the device gain sound check is skipped"); return; }
+        Dictionary<string, Independent.SessionState> saved = Independent.SessionStates(target.Id);
+        try
+        {
+            Mixer.ForceLocked = target.Id;
+            Ui(delegate { form.PickDevice(target.Id); form.Mixer.Gains.Set(target.Id, 1f); return 0; });
+            int pid = StartTone("GS", target.Id, 0.0316f, 30);
+            long ms;
+            WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
+            Ui(delegate { StripOf(pid).UserSetPercent(100); return 0; });
+            Thread.Sleep(400);
+            float full = MaxOver(400, delegate { return form.Mixer.MasterPeak; });
+            GuardLocked(target.Id);
+            Ui(delegate { form.DeviceStrip.UserSetPercent(50); return 0; });
+            Thread.Sleep(400);
+            float half = MaxOver(400, delegate { return form.Mixer.MasterPeak; });
+            float app = MaxOver(300, delegate { ChannelStrip s = StripOf(pid); return s != null ? s.ShownPeak : 0f; });
+            int appPct = Ui(delegate { return StripOf(pid).Percent; });
+            double dFull = 20 * Math.Log10(Math.Max(full, 1e-6f)), dHalf = 20 * Math.Log10(Math.Max(half, 1e-6f)), dApp = -60.0 * (1 - app);
+            Check("device gain", "with sound: the device meter drops 6 dB at 50 (-30 to -36 dB, within 2 dB); the app keeps 100 and its meter -30 dB",
+                Math.Abs(dFull + 30) <= 2 && Math.Abs(dHalf + 36) <= 2 && appPct == 100 && Math.Abs(dApp + 30) <= 2,
+                "device " + F(dFull) + " -> " + F(dHalf) + " dB, app " + appPct + " at " + F(dApp) + " dB, on " + target.Name);
+            StopProbe("GS");
+        }
+        finally
+        {
+            Ui(delegate { form.Mixer.Gains.Set(target.Id, 1f); return 0; });
+            Mixer.ForceLocked = null;
+            Independent.RestoreChannels(target.Id, saved);
+            string off = ChannelsOff(target.Id, saved);
+            Check("device gain", "every session's channel volumes on the sound device are back as they were", off.Length == 0, off);
+        }
+    }
+
+    // The device slider is about to move: it must be the mixer's own volume of this device, never
+    // a Windows device level.
+    static void GuardLocked(string id)
+    {
+        string state = Ui(delegate { return form.Mixer.Device != null && form.Mixer.Device.Id == id && form.Mixer.MasterLocked ? "ok" : "not"; });
+        if (state != "ok") throw new Exception("device " + id + " is not shown as locked; its slider is not moved");
+    }
+
+    // Sessions still on the device whose channel volumes differ from what was recorded; "" when none.
+    static string ChannelsOff(string deviceId, Dictionary<string, Independent.SessionState> saved)
+    {
+        List<string> off = new List<string>();
+        foreach (KeyValuePair<string, Independent.SessionState> kv in Independent.SessionStates(deviceId))
+        {
+            Independent.SessionState was;
+            if (!saved.TryGetValue(kv.Key, out was) || was.Channels.Length != kv.Value.Channels.Length) continue;
+            for (int i = 0; i < was.Channels.Length; i++)
+                if (Math.Abs(was.Channels[i] - kv.Value.Channels[i]) > 0.0005f) { off.Add("pid " + kv.Value.Pid); break; }
+        }
+        return string.Join(", ", off.ToArray());
+    }
+
+    static Independent.SessionState StateOf(string deviceId, int pid)
+    {
+        foreach (Independent.SessionState s in Independent.SessionStates(deviceId).Values) if (s.Pid == pid) return s;
+        return null;
     }
 
     static float MaxOver(int ms, Func<float> read)
@@ -1395,6 +1528,87 @@ static class Independent
     static IMMDeviceEnumerator En { get { if (en == null) en = CoreAudio.CreateEnumerator(); return en; } }
 
     public static string DefaultId() { return CoreAudio.DefaultRenderId(En); }
+
+    // Every live session on one device: instance id -> (pid, channel volumes, master level).
+    public sealed class SessionState { public int Pid; public float[] Channels; public float Master; }
+
+    public static Dictionary<string, SessionState> SessionStates(string deviceId)
+    {
+        Dictionary<string, SessionState> result = new Dictionary<string, SessionState>();
+        IMMDevice dev;
+        if (En.GetDevice(deviceId, out dev) != 0 || dev == null) return result;
+        IAudioSessionManager2 mgr = CoreAudio.Activate<IAudioSessionManager2>(dev);
+        IAudioSessionEnumerator se;
+        if (mgr != null && mgr.GetSessionEnumerator(out se) == 0)
+        {
+            int n;
+            se.GetCount(out n);
+            for (int i = 0; i < n; i++)
+            {
+                object o;
+                if (se.GetSession(i, out o) != 0) continue;
+                IAudioSessionControl2 c = (IAudioSessionControl2)o;
+                int pid, state;
+                string id;
+                c.GetProcessId(out pid);
+                c.GetState(out state);
+                c.GetSessionInstanceIdentifier(out id);
+                IChannelAudioVolume ch = o as IChannelAudioVolume;
+                uint count;
+                if (state != CoreAudio.AudioSessionStateExpired && id != null && ch != null && ch.GetChannelCount(out count) == 0 && count > 0)
+                {
+                    SessionState s = new SessionState { Pid = pid, Channels = new float[count] };
+                    ch.GetAllVolumes(count, s.Channels);
+                    ((ISimpleAudioVolume)o).GetMasterVolume(out s.Master);
+                    result[id] = s;
+                }
+                Session.FinalRelease(o);
+            }
+            CoreAudio.Release(se);
+        }
+        CoreAudio.Release(mgr);
+        CoreAudio.Release(dev);
+        return result;
+    }
+
+    // Puts back the channel volumes recorded by SessionStates, for the sessions still there.
+    public static void RestoreChannels(string deviceId, Dictionary<string, SessionState> saved)
+    {
+        IMMDevice dev;
+        if (En.GetDevice(deviceId, out dev) != 0 || dev == null) return;
+        IAudioSessionManager2 mgr = CoreAudio.Activate<IAudioSessionManager2>(dev);
+        IAudioSessionEnumerator se;
+        if (mgr != null && mgr.GetSessionEnumerator(out se) == 0)
+        {
+            int n;
+            se.GetCount(out n);
+            for (int i = 0; i < n; i++)
+            {
+                object o;
+                if (se.GetSession(i, out o) != 0) continue;
+                string id;
+                ((IAudioSessionControl2)o).GetSessionInstanceIdentifier(out id);
+                SessionState s;
+                IChannelAudioVolume ch = o as IChannelAudioVolume;
+                if (id != null && ch != null && saved.TryGetValue(id, out s))
+                {
+                    Guid g = Guid.Empty;
+                    ch.SetAllVolumes((uint)s.Channels.Length, s.Channels, ref g);
+                }
+                Session.FinalRelease(o);
+            }
+            CoreAudio.Release(se);
+        }
+        CoreAudio.Release(mgr);
+        CoreAudio.Release(dev);
+    }
+
+    // The channel volumes of pid's session on the device, or null.
+    public static float[] Channels(string deviceId, int pid)
+    {
+        foreach (SessionState s in SessionStates(deviceId).Values) if (s.Pid == pid) return s.Channels;
+        return null;
+    }
 
     public static int DeviceCount()
     {

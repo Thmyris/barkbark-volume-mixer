@@ -44,6 +44,9 @@ namespace BetterMixer
         readonly IconCache icons = new IconCache();
         Theme theme;
         readonly Timer timer = new Timer();
+        // While a locked device is turned down, its watch is checked every 2 s, also while hidden
+        // (Mixer.RefreshGains): a device that comes back after being unplugged gets its level again.
+        readonly Timer gainTimer = new Timer();
         int tick;
 
         readonly Panel topBar = new Panel();
@@ -153,6 +156,13 @@ namespace BetterMixer
 
             timer.Interval = TickMs;
             timer.Tick += delegate { OnTick(); };
+            gainTimer.Interval = 2000;
+            gainTimer.Tick += delegate
+            {
+                if (!mixer.Gains.AnyDown) return;
+                try { mixer.RefreshGains(); } catch (Exception ex) { Log.Write(ex); }
+            };
+            gainTimer.Start();
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             Application.AddMessageFilter(this);
 
@@ -480,6 +490,7 @@ namespace BetterMixer
             if (disposing)
             {
                 timer.Dispose();
+                gainTimer.Dispose();
                 tips.Dispose();
                 tray.Dispose();
                 trayMenu.Dispose();
@@ -754,12 +765,12 @@ namespace BetterMixer
 
             DeviceInfo dev = mixer.Device;
             deviceStrip.Enabled = dev != null && mixer.HasDevice;
-            deviceStrip.LevelLocked = mixer.MasterLocked;
+            deviceStrip.LevelLocked = false;   // a locked device gets the mixer's own volume (DeviceGains)
             deviceStrip.SetTitle(dev != null ? dev.Description : "No output device");
             int iconSize = ChannelStrip.IconSize();
             deviceStrip.SetIcon(icons.Get(dev != null && dev.IconPath.Length > 0 ? dev.IconPath : FallbackDeviceIcon, iconSize));
             string tip = dev == null ? "No output device is connected"
-                : mixer.MasterLocked ? dev.Name + "\nThis device's volume is set on the device itself." : dev.Name;
+                : mixer.MasterLocked ? dev.Name + "\nThe device's own volume is on its dial. This slider is the mixer's volume for it." : dev.Name;
             SetTip(deviceStrip, tip);
             Text = dev != null ? "Volume Mixer - " + dev.Name : "Volume Mixer";
             deviceStrip.AccessibleDescription = "Device volume";
@@ -991,28 +1002,6 @@ namespace BetterMixer
                 return true;
             }
             return false;
-        }
-    }
-
-    // settings.txt in the data folder: "look=rows" or "look=columns". Missing means columns.
-    public static class Settings
-    {
-        static string FilePath { get { return Path.Combine(MixerForm.DataDir, "settings.txt"); } }
-
-        public static bool LoadRows()
-        {
-            try { return File.Exists(FilePath) && File.ReadAllText(FilePath).Trim() == "look=rows"; }
-            catch (Exception ex) { Log.Write(ex); return false; }
-        }
-
-        public static void SaveRows(bool rows)
-        {
-            try
-            {
-                Directory.CreateDirectory(MixerForm.DataDir);
-                File.WriteAllText(FilePath, "look=" + (rows ? "rows" : "columns") + Environment.NewLine);
-            }
-            catch (Exception ex) { Log.Write(ex); }
         }
     }
 

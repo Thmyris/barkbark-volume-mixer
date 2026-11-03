@@ -81,6 +81,27 @@ namespace BetterMixer
         [PreserveSig] int GetAudioSessionControl(IntPtr sessionGuid, int streamFlags, out IntPtr control);
         [PreserveSig] int GetSimpleAudioVolume(IntPtr sessionGuid, int streamFlags, out IntPtr volume);
         [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+        [PreserveSig] int RegisterSessionNotification(IAudioSessionNotification notification);
+        [PreserveSig] int UnregisterSessionNotification(IAudioSessionNotification notification);
+    }
+
+    // Called by Windows (on its own thread) when a session is created on the device.
+    [ComImport, Guid("641DD20B-4D41-49CC-ABA3-174B9477BB08"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioSessionNotification
+    {
+        [PreserveSig] int OnSessionCreated([MarshalAs(UnmanagedType.IUnknown)] object session);
+    }
+
+    // A session's per-channel volumes. They multiply with its master volume (ISimpleAudioVolume,
+    // the app's level that mixers show) but are separate from it.
+    [ComImport, Guid("1C158861-B533-4B30-B1CF-E853E51C59B8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IChannelAudioVolume
+    {
+        [PreserveSig] int GetChannelCount(out uint count);
+        [PreserveSig] int SetChannelVolume(uint index, float level, ref Guid context);
+        [PreserveSig] int GetChannelVolume(uint index, out float level);
+        [PreserveSig] int SetAllVolumes(uint count, [MarshalAs(UnmanagedType.LPArray)] float[] levels, ref Guid context);
+        [PreserveSig] int GetAllVolumes(uint count, [MarshalAs(UnmanagedType.LPArray)] float[] levels);
     }
 
     [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

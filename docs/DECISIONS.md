@@ -126,10 +126,29 @@ you disagree.
       id>,general`, found in `SndVol.exe`), so the dialogs are Windows' own. App channels have no
       menu, as in SndVol. The menu key and Shift+F10 open them too.
 
-12. **Devices whose level Windows cannot change are shown locked.** Your Arctis Nova Pro Wireless
-    reports a volume range of 0 dB to 0 dB, so any level set on it stays at 100%. In SndVol the
-    slider just snaps back. Here the level is greyed out and ignores input, the tooltip says why,
-    and mute still works.
+12. **A device whose level Windows cannot change gets the mixer's own volume** (at your request,
+    2026-11-03; it used to be shown greyed out). Your Arctis Nova Pro Wireless reports a volume
+    range of 0 dB to 0 dB, so any level Windows sets stays at 100%; in SndVol the slider snaps back.
+    Its real volume is the base station's dial, which this mixer cannot read or set; you keep that
+    as the physical knob, and this slider is the digital one.
+    - It works like a device volume: the apps' numbers never change (WhatsApp stays 44 while the
+      headset is at 50). The mixer sets each app session's channel volumes (`IChannelAudioVolume`),
+      a second per-session level that Windows multiplies with the app's own level. The app level
+      that this mixer, the Windows mixer and your watcher read and write is never touched, so the
+      watcher sees no change and nothing fights.
+    - A new app gets the level the moment Windows creates its session (a session notification),
+      before it plays: 1 ms after the test app was ready. Each app-list poll puts it back if an app
+      changed its own channel volumes.
+    - The level is saved per device in `settings.txt` (`gain.<device id>=0.50`). A device whose
+      level was never set is never touched, so another copy (the tests run one) never resets yours.
+    - While it is below 100, a check every 2 seconds keeps it on, also while the window is hidden,
+      so a headset that was unplugged and comes back gets it again.
+    - It applies while the program runs (it stays in the tray). After Exit, apps already playing
+      keep the level; apps started later play at full volume until it runs again.
+    - Mute is the device's own mute, which Windows can set on this headset.
+    - Tested with sound on the real headset (you were on the monitor speakers): a -30 dB tone read
+      -30 dB on the device meter at 100 and -36 dB at 50, the app kept 100 and its meter, and every
+      session's channel volumes were put back afterwards.
 
 13. **Peak meters use a dB scale (-60 to 0 dB), not a linear one,** so quiet sound is visible.
     The meter is a column of small segments beside each slider, lit green from the bottom, that
@@ -166,7 +185,7 @@ you disagree.
       and as tall as its rows (up to 90% of the screen). The button at the top right shows a small
       picture of the other look and switches to it, keeping the window's centre. The choice is
       saved in `%LOCALAPPDATA%\BetterVolumeMixer\settings.txt` (`look=rows` or `look=columns`).
-      Nothing else is in that file. It is not in the tray menu.
+      The same file keeps the device volumes of item 12. The look is not in the tray menu.
     - The column look's window is now 506 px tall at 100% scaling (it was 470), since the device
       tiles make the top bar taller.
 

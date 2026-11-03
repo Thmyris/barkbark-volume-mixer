@@ -117,6 +117,12 @@ namespace BetterMixer
             catch (Exception) { return false; }
         }
 
+        // The mixer's own volume of a locked device, on this session's channel volumes.
+        public void ApplyGain(float g)
+        {
+            if (!Gone && control != null) DeviceGains.Apply(control, g);
+        }
+
         public float Peak
         {
             get
@@ -213,7 +219,13 @@ namespace BetterMixer
         public DeviceInfo Device;            // the device shown; null when there is none
         public string DefaultId = "";
         public bool FollowDefault = true;    // false once the user picks a device other than the default
-        public bool MasterLocked;            // the device's level cannot be changed from Windows
+        // Windows cannot change the shown device's level (a 0 dB to 0 dB range); its slider is
+        // then the mixer's own volume for it (Gains).
+        public bool MasterLocked;
+        public readonly DeviceGains Gains = new DeviceGains();
+        // Tests: a device to treat as locked, so the mixer's own volume can be tested on any device.
+        public static string ForceLocked;
+        readonly Dictionary<string, bool> locked = new Dictionary<string, bool>();   // per device id, read once
         public List<AppGroup> Groups = new List<AppGroup>();
 
         public Mixer()
@@ -239,10 +251,13 @@ namespace BetterMixer
                     if (info.Description.Length == 0) info.Description = info.Name;
                     info.IconPath = CoreAudio.StringProp(d, CoreAudio.IconPathKey);
                     if (info.Id.Length > 0) list.Add(info);
+                    if (info.Id.Length > 0 && !locked.ContainsKey(info.Id)) locked[info.Id] = IsLocked(d);
                 }
                 finally { CoreAudio.Release(d); }
             }
             list.Sort(delegate(DeviceInfo a, DeviceInfo b) { return string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase); });
+
+            SyncGains(list);
 
             string def = CoreAudio.DefaultRenderId(enumerator);
             bool changed = def != DefaultId || !SameDevices(list, Devices);
@@ -268,6 +283,55 @@ namespace BetterMixer
                 Device = Find(want);   // its names may have changed
             }
             return changed;
+        }
+
+        // Some devices (headsets with their own volume dial) report a 0 dB to 0 dB range: Windows
+        // keeps their level at 100% whatever is set.
+        static bool IsLocked(IMMDevice d)
+        {
+            IAudioEndpointVolume v = CoreAudio.Activate<IAudioEndpointVolume>(d);
+            if (v == null) return false;
+            try
+            {
+                float minDb, maxDb, stepDb;
+                return v.GetVolumeRange(out minDb, out maxDb, out stepDb) == 0 && maxDb - minDb < 0.01f;
+            }
+            finally { CoreAudio.Release(v); }
+        }
+
+        bool Locked(string id)
+        {
+            bool b;
+            return id == ForceLocked || (locked.TryGetValue(id, out b) && b);
+        }
+
+        // Keeps the mixer's own volume on every locked device in the list.
+        void SyncGains(List<DeviceInfo> list)
+        {
+            List<string> ids = new List<string>();
+            foreach (DeviceInfo d in list) if (Locked(d.Id)) ids.Add(d.Id);
+            try { Gains.Sync(enumerator, ids); }
+            catch (Exception ex) { Log.Write(ex); }
+        }
+
+        // For the window while hidden: the locked devices' watch is kept up (a device that was
+        // unplugged and comes back is watched again) and every session gets its level again.
+        public void RefreshGains()
+        {
+            List<DeviceInfo> list = new List<DeviceInfo>();
+            foreach (IMMDevice d in CoreAudio.ActiveRenderDevices(enumerator))
+            {
+                try
+                {
+                    DeviceInfo info = new DeviceInfo();
+                    info.Id = CoreAudio.DeviceId(d);
+                    if (info.Id.Length > 0 && !locked.ContainsKey(info.Id)) locked[info.Id] = IsLocked(d);
+                    list.Add(info);
+                }
+                finally { CoreAudio.Release(d); }
+            }
+            SyncGains(list);
+            Gains.ApplyAll();
         }
 
         // The user picked a device in the list.
@@ -306,10 +370,8 @@ namespace BetterMixer
             endpointMeter = CoreAudio.Activate<IAudioMeterInformation>(d);
             sessionManager = CoreAudio.Activate<IAudioSessionManager2>(d);
             if (endpointVolume == null) { CloseDevice(); Device = null; return; }
-            // Some devices (headsets with their own volume dial) report a 0 dB to 0 dB range:
-            // Windows keeps their level at 100% whatever is set.
-            float minDb, maxDb, stepDb;
-            MasterLocked = endpointVolume.GetVolumeRange(out minDb, out maxDb, out stepDb) == 0 && maxDb - minDb < 0.01f;
+            MasterLocked = Locked(id);
+            if (MasterLocked) SyncGains(Devices);
             PollSessions();
         }
 
@@ -379,6 +441,13 @@ namespace BetterMixer
             HashSet<int> pids = new HashSet<int>();
             foreach (Session s in sessions.Values) pids.Add(s.Pid);
             procs.Prune(pids);
+
+            // An app may set its own channel volumes; the locked device's level is put back each poll.
+            if (MasterLocked && Device != null && Gains.IsSet(Device.Id))
+            {
+                float g = Gains.Get(Device.Id);
+                foreach (Session s in sessions.Values) s.ApplyGain(g);
+            }
 
             Groups = BuildGroups();
             return Signature() != before;
@@ -578,6 +647,12 @@ namespace BetterMixer
             level = 0f;
             mute = false;
             if (endpointVolume == null) return false;
+            if (MasterLocked && Device != null)
+            {
+                level = Gains.Get(Device.Id);
+                try { return endpointVolume.GetMute(out mute) == 0; }
+                catch (Exception) { return false; }
+            }
             try { return endpointVolume.GetMasterVolumeLevelScalar(out level) == 0 && endpointVolume.GetMute(out mute) == 0; }
             catch (Exception) { return false; }
         }
@@ -596,6 +671,11 @@ namespace BetterMixer
 
         public void SetMasterVolume(float level)
         {
+            if (MasterLocked && Device != null)
+            {
+                Gains.Set(Device.Id, level);
+                return;
+            }
             Guid ctx = EventContext;
             try { if (endpointVolume != null) endpointVolume.SetMasterVolumeLevelScalar(Session.Clamp(level), ref ctx); }
             catch (Exception) { }
@@ -612,6 +692,7 @@ namespace BetterMixer
         {
             CloseDevice();
             procs.Dispose();
+            Gains.Dispose();
             CoreAudio.Release(enumerator);
         }
     }
