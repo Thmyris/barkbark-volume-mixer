@@ -87,6 +87,17 @@ The window opens in the middle of the screen, sized to fit its channels, and kee
 apps come and go (until you resize it). Unexpected errors go to
 `%LOCALAPPDATA%\BetterVolumeMixer\errors.log`.
 
+## Releases
+
+Download `BetterVolumeMixer-Setup.exe` (installs to Program Files and makes Windows open this mixer
+for `sndvol`; asks for admin rights) or `BetterVolumeMixer-Portable.zip` (unzip anywhere and run)
+from the [latest release](https://github.com/Thmyris/better-volume-mixer/releases/latest).
+
+To make one: raise `Version` in `src\App.cs`, add its section to `CHANGELOG.md`, commit and push,
+then double-click `release\make_release.bat`. It builds the exe, the portable zip and the
+installer (Inno Setup 6) into `release\out\`, and asks before publishing them as GitHub release
+`v<version>`, which running copies then find. `make_release.bat -NoPublish` only builds.
+
 ## Tests
 
 ```powershell
@@ -129,4 +140,7 @@ making a running copy exit. Pictures of the window and the tray menu land in `te
 | `src\Theme.cs` | dark/light colors, accent, dark title bar and controls |
 | `tools\make_icon.py` | draws `assets\app.ico` and `docs\logo.png` (needs Pillow and the BarkBark suite assets) |
 | `src\Program.cs` | entry point and single-copy hand-over |
+| `src\Updater.cs`, `src\UpdateDialog.cs` | updates from the GitHub releases |
+| `release\make_release.bat` | builds the portable zip and the installer, and publishes a release |
+| `release\installer.iss` | the Inno Setup installer |
 | `docs\DECISIONS.md` | the design decisions, with reasons |

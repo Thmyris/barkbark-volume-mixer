@@ -17,3 +17,6 @@ tests/out/
 .vs/
 *.user
 Thumbs.db
+
+# Release output (release\make_release.bat)
+release/out/

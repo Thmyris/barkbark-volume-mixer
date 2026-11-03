@@ -109,6 +109,27 @@ you disagree.
       copy, and the helper swapping the exe for real in a scratch folder. Not tested: a real
       GitHub release (there is none yet) and the installer run by the helper.
 
+23. **Installer, portable zip and releases, like BBVideoCutter's** (at your request, 2026-11-03).
+    `release\make_release.bat` (double-click; the work is in `make_release.ps1`) builds the exe,
+    `BetterVolumeMixer-Portable.zip` (a `BetterVolumeMixer` folder with the exe) and
+    `BetterVolumeMixer-Setup.exe` (Inno Setup 6) into `release\out\`, then asks before
+    publishing both as GitHub release `v<version>` with that version's `CHANGELOG.md` section as
+    the notes. It refuses when the release exists or the commit is not pushed yet.
+    - **The installer needs admin rights**, unlike BBVideoCutter's per-user one: the SndVol.exe
+      redirect is in HKLM, and the exe Windows runs in place of a system program belongs where only
+      administrators can change it (`Program Files\BarkBark Better Volume Mixer`). Options:
+      "Open this mixer instead of the Windows volume mixer" (on; skipped when another program
+      already redirects SndVol.exe), "Start with Windows" (on; the same entry as the tray menu's),
+      and a desktop shortcut (off). It asks a running mixer to exit first (the install scripts'
+      exit event). Uninstalling removes the redirect, the startup entry (also one ticked in the
+      tray) and the files; your settings folder stays.
+    - It starts the mixer as you, not as the administrator, after installing, and again after a
+      silent update (`/RELAUNCH=1`).
+    - `install.ps1` / `uninstall.ps1` still work for a copy built from source.
+    - Built and checked: the zip unpacks to the path the updater expects, and the installer
+      compiles with version 1.0. **Not run:** installing changes system settings (HKLM, Program
+      Files) and needs your approval, so the installer itself is untested.
+
 ## Technology
 
 4. **C# WinForms on .NET Framework 4.8, built with the `csc.exe` that ships with Windows.** This
