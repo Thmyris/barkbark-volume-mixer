@@ -186,7 +186,7 @@ namespace BetterMixer
 
         // ---- sizes and colors ----
 
-        float S { get { return DeviceDpi / 96f; } }
+        float S { get { return Dpi.Scale; } }
         int Px(float v) { return (int)Math.Round(v * S); }
         int StripWidth { get { return Px(92); } }
 
@@ -496,7 +496,7 @@ namespace BetterMixer
             deviceStrip.Enabled = dev != null && mixer.HasDevice;
             deviceStrip.LevelLocked = mixer.MasterLocked;
             deviceStrip.SetTitle(dev != null ? dev.Description : "No output device");
-            int iconSize = ChannelStrip.IconSize(DeviceDpi);
+            int iconSize = ChannelStrip.IconSize();
             deviceStrip.SetIcon(icons.Get(dev != null && dev.IconPath.Length > 0 ? dev.IconPath : FallbackDeviceIcon, iconSize));
             string tip = dev == null ? "No output device is connected"
                 : mixer.MasterLocked ? dev.Name + "\nThis device's volume is set on the device itself." : dev.Name;
@@ -523,7 +523,7 @@ namespace BetterMixer
         // Makes the channels match mixer.Groups: adds, removes, reorders, renames.
         void SyncStrips()
         {
-            int iconSize = ChannelStrip.IconSize(DeviceDpi);
+            int iconSize = ChannelStrip.IconSize();
             HashSet<string> live = new HashSet<string>();
             List<ChannelStrip> next = new List<ChannelStrip>();
             foreach (AppGroup g in mixer.Groups)

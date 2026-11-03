@@ -22,6 +22,7 @@ using BetterMixer;
 static class MixerTests
 {
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     const int WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_MOUSEWHEEL = 0x20A, WM_KEYDOWN = 0x100;
     const int MK_LBUTTON = 1, VK_UP = 0x26, VK_NEXT = 0x22, VK_M = 0x4D;
@@ -47,6 +48,7 @@ static class MixerTests
         binDir = AppDomain.CurrentDomain.BaseDirectory;
         Directory.CreateDirectory(outDir);
 
+        SetProcessDPIAware();   // as the real program does, so the layout is tested at the screen's real DPI
         QuietWindows.Install();
         MixerForm.TestMode = true;
         MixerForm.DataDir = Path.Combine(outDir, "data");

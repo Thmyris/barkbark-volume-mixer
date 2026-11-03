@@ -46,7 +46,7 @@ namespace BetterMixer
             Font = SystemFonts.MessageBoxFont;
         }
 
-        float S { get { return DeviceDpi / 96f; } }
+        float S { get { return Dpi.Scale; } }
         int Px(float v) { return (int)Math.Round(v * S); }
 
         public int Percent { get { return percent; } }
@@ -133,11 +133,11 @@ namespace BetterMixer
 
         Rectangle IconRect()
         {
-            int size = IconSize(DeviceDpi);
+            int size = IconSize();
             return new Rectangle((Width - size) / 2, Px(10), size, size);
         }
 
-        public static int IconSize(int dpi) { return (int)Math.Round(32 * dpi / 96f); }
+        public static int IconSize() { return (int)Math.Round(32 * Dpi.Scale); }
 
         Rectangle TitleRect()
         {

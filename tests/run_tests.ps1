@@ -62,6 +62,7 @@ if (Get-Process BetterVolumeMixer -ErrorAction SilentlyContinue) {
     $hadData = Test-Path $data
     $savedPlacement = if (Test-Path $placement) { [IO.File]::ReadAllBytes($placement) } else { $null }
     try {
+        if ($savedPlacement) { Remove-Item $placement }   # first-start size; put back below
         $sndvol = Join-Path $env:WINDIR 'System32\SndVol.exe'
         $png = Join-Path $out 'snapshot-real.png'
         $r = Run-Exe (Join-Path $bin 'HiddenDesktop.exe') "`"$png`" `"$(Join-Path $bin 'BetterVolumeMixer.exe')`" `"$sndvol`" -f 12345678" 60000
@@ -72,6 +73,8 @@ if (Get-Process BetterVolumeMixer -ErrorAction SilentlyContinue) {
         $title = if ($line -match 'title=(.*)$') { $Matches[1] } else { '' }
         Report ([int]$h['window_ms'] -ge 0 -and [int]$h['window_ms'] -le $startupBudgetMs) "real exe: window up within $startupBudgetMs ms when started with SndVol's arguments" "$($h['window_ms']) ms"
         Report ($title -like 'Volume Mixer*') 'real exe: window title' $title
+        $wantHeight = [Math]::Round(470 * [int]$h['dpi'] / 96)
+        Report ([int]$h['height'] -eq $wantHeight) "real exe: window sized for the screen's DPI ($($h['dpi']))" "$($h['width'])x$($h['height']), height should be $wantHeight"
         Report ([int]$h['second_code'] -eq 0 -and [int]$h['second_exit_ms'] -ge 0 -and [int]$h['second_exit_ms'] -le $startupBudgetMs) 'real exe: a second start hands over to the first and exits' "code $($h['second_code']) after $($h['second_exit_ms']) ms"
         Report ([int]$h['windows'] -eq 1) 'real exe: still exactly one window' $h['windows']
         Report ([int]$h['closed'] -eq 1) 'real exe: closes cleanly' $h['closed']

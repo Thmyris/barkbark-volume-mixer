@@ -7,6 +7,37 @@ using Microsoft.Win32;
 
 namespace BetterMixer
 {
+    // The DPI that sizes are scaled by. Control.DeviceDpi is no use here: in .NET Framework it
+    // stays 96 unless the app opts into WinForms' own high-DPI mode, while the fonts already
+    // follow the real DPI. This is the system DPI the process sees (the real one once
+    // SetProcessDPIAware has been called).
+    public static class Dpi
+    {
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        [DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr dc, int index);
+        const int LOGPIXELSX = 88;
+
+        static int value;
+
+        public static int Value
+        {
+            get
+            {
+                if (value == 0)
+                {
+                    IntPtr dc = GetDC(IntPtr.Zero);
+                    value = dc != IntPtr.Zero ? GetDeviceCaps(dc, LOGPIXELSX) : 96;
+                    if (dc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, dc);
+                    if (value <= 0) value = 96;
+                }
+                return value;
+            }
+        }
+
+        public static float Scale { get { return Value / 96f; } }
+    }
+
     public sealed class Theme
     {
         public bool Dark;

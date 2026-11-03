@@ -7,7 +7,8 @@
 // 2. starts a second copy, which must hand over to the first and exit;
 // 3. checks the first copy still has exactly one window, saves a picture of it (PrintWindow);
 // 4. closes it with WM_CLOSE.
-// Prints one line: window_ms=<n> second_exit_ms=<n> second_code=<n> windows=<n> title=<...> closed=<0|1>
+// Prints one line: window_ms=<n> second_exit_ms=<n> second_code=<n> windows=<n> closed=<0|1>
+//                  width=<px> height=<px> dpi=<n> title=<...>
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -43,6 +44,8 @@ static class HiddenDesktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder sb, int max);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder sb, int max);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -62,6 +65,7 @@ static class HiddenDesktop
     static int Main(string[] args)
     {
         if (args.Length < 2) { Console.Error.WriteLine("usage: HiddenDesktop <snapshot.png> <exe> [args...]"); return 2; }
+        SetProcessDPIAware();   // real pixel sizes, like the mixer itself
         string png = args[0];
         StringBuilder cmd = new StringBuilder("\"" + args[1] + "\"");
         for (int i = 2; i < args.Length; i++) cmd.Append(" \"").Append(args[i]).Append('"');
@@ -122,6 +126,9 @@ static class HiddenDesktop
                 all.Add(cls + " '" + t + "'");
             }
             Console.Error.WriteLine("visible windows of the first copy: " + string.Join(", ", all.ToArray()));
+            RECT wr;
+            GetWindowRect(window, out wr);
+            uint dpi = GetDpiForWindow(window);
             string title = "";
             if (window != IntPtr.Zero)
             {
@@ -130,8 +137,8 @@ static class HiddenDesktop
                 PostMessage(window, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             }
             bool closed = WaitForSingleObject(first.hProcess, 5000) == 0;
-            return string.Format("window_ms={0} second_exit_ms={1} second_code={2} windows={3} closed={4} title={5}",
-                windowMs, secondMs, secondCode, windows, closed ? 1 : 0, title);
+            return string.Format("window_ms={0} second_exit_ms={1} second_code={2} windows={3} closed={4} width={6} height={7} dpi={8} title={5}",
+                windowMs, secondMs, secondCode, windows, closed ? 1 : 0, title, wr.Right - wr.Left, wr.Bottom - wr.Top, dpi);
         }
         finally
         {
