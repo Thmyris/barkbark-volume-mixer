@@ -111,7 +111,7 @@ you disagree.
       108×68 px at 100% scaling, so many devices make the window wider; there is no wrapping.
 
     - **Right-click menus** (at your request, 2026-11-03). On the device channel and on every
-      device tile: "Properties (rename)" opens Windows' Properties dialog for that device, whose
+      device tile: "Properties" opens Windows' Properties dialog for that device, whose
       General tab has the name to edit (and Levels, Enhancements, Advanced). "Sound control panel"
       opens the Playback list. On System Sounds: "Windows sounds" opens the Sounds tab. These run
       the same commands SndVol does (`rundll32 shell32.dll,Control_RunDLL mmsys.cpl,,<device

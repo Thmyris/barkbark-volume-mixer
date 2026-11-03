@@ -102,7 +102,7 @@ Report ([int]$h['handover_code'] -eq 0 -and [int]$h['shown_ms'] -ge 0 -and [int]
 Report ([int]$h['shown_centered'] -eq 1) 'hidden start: it opens in the middle of the screen' $h['shown_centered']
 Report ([int]$h['exit_closed'] -eq 1) 'hidden start: exits cleanly on the install scripts'' request' $h['exit_closed']
 
-# 3c. The right-click menu's "Properties (rename)" command, run for real on a hidden desktop: the
+# 3c. The right-click menu's "Properties" command, run for real on a hidden desktop: the
 #     shown device's Properties dialog must open (it is closed again without changes).
 $idFile = Join-Path $out 'device-id.txt'
 if (Test-Path $idFile) {
@@ -110,7 +110,7 @@ if (Test-Path $idFile) {
     $props = Join-Path $out 'snapshot-properties.png'
     $r = Run-Exe (Join-Path $bin 'HiddenDesktop.exe') "window `"$props`" `"$env:WINDIR\System32\rundll32.exe shell32.dll,Control_RunDLL mmsys.cpl,,$id,general`"" 30000
     $line = $r.Out.Trim()
-    Report ($line -like 'title=* Properties') "menus: Properties (rename) opens the device's Properties dialog (see snapshot-properties.png)" $line
+    Report ($line -like 'title=* Properties') "menus: Properties opens the device's Properties dialog (see snapshot-properties.png)" $line
 } else { "SKIP menus: no device-id.txt from the window tests" }
 
 # 4. install.ps1 / uninstall.ps1 against scratch registry keys and folders.

@@ -504,7 +504,7 @@ namespace BetterMixer
         // id gives the device when the menu is used (the device channel follows the shown device).
         ContextMenuStrip DeviceMenu(Func<string> id)
         {
-            ToolStripMenuItem props = new ToolStripMenuItem("Properties (rename)", null, delegate
+            ToolStripMenuItem props = new ToolStripMenuItem("Properties", null, delegate
             {
                 string d = id();
                 if (!string.IsNullOrEmpty(d)) OpenControlPanel(DevicePropertiesArgs(d));

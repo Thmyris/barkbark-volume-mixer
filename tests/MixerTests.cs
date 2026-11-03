@@ -1081,9 +1081,9 @@ static class MixerTests
             });
             string got = Ui(delegate
             {
-                MenuItemOf(form.DeviceStrip.ContextMenuStrip, "Properties (rename)").PerformClick();
+                MenuItemOf(form.DeviceStrip.ContextMenuStrip, "Properties").PerformClick();
                 foreach (DeviceTile t in form.DeviceTiles)
-                    if (t.DeviceId == other) MenuItemOf(t.ContextMenuStrip, "Properties (rename)").PerformClick();
+                    if (t.DeviceId == other) MenuItemOf(t.ContextMenuStrip, "Properties").PerformClick();
                 MenuItemOf(form.DeviceStrip.ContextMenuStrip, "Sound control panel").PerformClick();
                 ChannelStrip sys = form.StripFor(Mixer.SystemKey);
                 MenuItemOf(sys.ContextMenuStrip, "Windows sounds").PerformClick();
