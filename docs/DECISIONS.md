@@ -129,6 +129,10 @@ you disagree.
       tray) and the files; your settings folder stays.
     - It starts the mixer as you, not as the administrator, after installing, and again after a
       silent update (`/RELAUNCH=1`).
+    - `make_release.ps1` and `.bat` come from the BarkBark suite's templates (`apps\release` in
+      the suite assets, filled in by `apps\new_app_release.py`); `installer.iss` is the app's own
+      (it adds the SndVol.exe redirect). The installer names the exe explicitly, so a build
+      without it fails instead of making an installer with nothing in it.
     - `install.ps1` / `uninstall.ps1` still work for a copy built from source.
     - Built and checked: the zip unpacks to the path the updater expects, and the installer
       compiles with version 1.0. **Not run:** installing changes system settings (HKLM, Program

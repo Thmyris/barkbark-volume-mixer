@@ -8,8 +8,8 @@ REM running copies find and install with their updater. See
 REM make_release.ps1 for the steps. Arguments go through:
 REM   make_release.bat -NoPublish    build only
 REM   make_release.bat -Publish      publish without asking
-REM Before a new release: raise Version in src\App.cs, add its section
-REM to CHANGELOG.md, commit and push.
+REM Before a new release: raise the version, add its section to
+REM CHANGELOG.md, commit and push.
 REM ===================================================================
 setlocal
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0make_release.ps1" %*

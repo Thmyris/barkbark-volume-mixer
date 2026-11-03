@@ -1,5 +1,6 @@
 ; Inno Setup script for BarkBark Better Volume Mixer. Builds release\out\BetterVolumeMixer-Setup.exe
-; around the exe that make_release.ps1 puts in release\out\. Not run by itself: make_release.bat
+; around release\out\stage\BetterVolumeMixer\, which make_release.ps1 fills from one build (the
+; script comes from the BarkBark suite's apps\release template). Not run by itself: make_release.bat
 ; (or make_release.ps1) builds the exe first, then compiles this with ISCC /DMyAppVersion=<version>.
 ;
 ; It installs for all users to Program Files and needs admin rights, for the same reason as
@@ -46,7 +47,10 @@ Name: "startup"; Description: "Start with Windows (in the tray)"; GroupDescripti
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
 [Files]
-Source: "out\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+; The exe by name, so a build without it fails here instead of making an empty installer; then
+; anything else make_release.ps1 staged.
+Source: "out\stage\BetterVolumeMixer\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "out\stage\BetterVolumeMixer\*"; Excludes: "{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

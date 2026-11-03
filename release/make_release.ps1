@@ -1,44 +1,59 @@
-# Makes a release of BarkBark Better Volume Mixer, as BBVideoCutter's build_portable_and_setup.bat
-# does, from one build:
-#   release\out\BetterVolumeMixer-Portable.zip   unzip anywhere and run (updates itself in place)
-#   release\out\BetterVolumeMixer-Setup.exe      the installer (updates itself through the installer)
-# then, when asked (or with -Publish), publishes both as GitHub release v<version> of
-# Thmyris/better-volume-mixer, which is what the mixer's updater looks for. The version is
-# App.Version in src\App.cs; the release notes are its "## <version>" section in CHANGELOG.md.
+# Makes a release of BarkBark Better Volume Mixer (the BarkBark suite's standard: apps/README.md in the BarkBark suite
+# assets). From one build:
+#   release\out\BetterVolumeMixer-Portable.zip   a BetterVolumeMixer folder with the app: unzip anywhere and run
+#   release\out\BetterVolumeMixer-Setup.exe      the installer (Inno Setup 6, release\installer.iss)
+# then, when asked (or with -Publish), publishes both as GitHub release v<version> of Thmyris/better-volume-mixer,
+# which the app's updater finds. The release notes are the version's "## <version>" section in
+# CHANGELOG.md. make_release.bat runs this by double-click.
 #
-# Needs Inno Setup 6 (https://jrsoftware.org/isinfo.php) for the installer, and the GitHub CLI
-# (gh, signed in) to publish. make_release.bat runs this by double-click.
+# Made by new_app_release.py; edit the settings below when the app changes.
 param([switch]$Publish, [switch]$NoPublish)
 $ErrorActionPreference = 'Stop'
+
+# ---- the app ----
+$App = @{
+    Name           = 'BarkBark Better Volume Mixer'
+    # The file names: BetterVolumeMixer.exe, BetterVolumeMixer-Setup.exe, BetterVolumeMixer-Portable.zip.
+    Short          = 'BetterVolumeMixer'
+    Repo           = 'Thmyris/better-volume-mixer'
+    # Where the version is written (relative to the project root), and a regex whose first group is it.
+    VersionFile    = 'src\App.cs'
+    VersionPattern = 'Version = "([^"]+)"'
+    # Run in the project root by cmd; builds what Files names.
+    Build          = 'powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1'
+    # What ships, relative to the project root ("folder\*" for a folder's contents).
+    Files          = @('bin\BetterVolumeMixer.exe')
+}
+
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $PSScriptRoot 'out'
-$repo = 'Thmyris/better-volume-mixer'
-
-$version = [regex]::Match((Get-Content (Join-Path $root 'src\App.cs') -Raw), 'Version = "([^"]+)"').Groups[1].Value
-if (-not $version) { throw 'App.Version was not found in src\App.cs.' }
+$version = [regex]::Match((Get-Content (Join-Path $root $App.VersionFile) -Raw), $App.VersionPattern).Groups[1].Value
+if (-not $version) { throw "No version found in $($App.VersionFile) with $($App.VersionPattern)." }
 $tag = "v$version"
-"Release $tag"
+"Release $($App.Name) $tag"
 
-"[1/4] Building the exe..."
-& (Join-Path $root 'build.ps1')
+"[1/4] Building..."
+Push-Location $root
+try {
+    & cmd /c $App.Build
+    if ($LASTEXITCODE -ne 0) { throw "The build failed (exit code $LASTEXITCODE)." }
+} finally { Pop-Location }
 
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
-New-Item -ItemType Directory -Force $out | Out-Null
-Copy-Item (Join-Path $root 'bin\BetterVolumeMixer.exe') (Join-Path $out 'BetterVolumeMixer.exe')
+$stage = Join-Path $out "stage\$($App.Short)"
+New-Item -ItemType Directory -Force $stage | Out-Null
+foreach ($f in $App.Files) { Copy-Item -Path (Join-Path $root $f) -Destination $stage -Recurse -Force }
+if (-not (Test-Path (Join-Path $stage "$($App.Short).exe"))) { throw "The build has no $($App.Short).exe among the Files to ship." }
 
-"[2/4] Portable: BetterVolumeMixer-Portable.zip..."
-$staging = Join-Path $out 'portable\BetterVolumeMixer'
-New-Item -ItemType Directory -Force $staging | Out-Null
-Copy-Item (Join-Path $out 'BetterVolumeMixer.exe') $staging
-Compress-Archive -Path $staging -DestinationPath (Join-Path $out 'BetterVolumeMixer-Portable.zip') -Force
-Remove-Item -Recurse -Force (Join-Path $out 'portable')
+"[2/4] Portable: $($App.Short)-Portable.zip..."
+Compress-Archive -Path $stage -DestinationPath (Join-Path $out "$($App.Short)-Portable.zip") -Force
 
-"[3/4] Installer: BetterVolumeMixer-Setup.exe..."
+"[3/4] Installer: $($App.Short)-Setup.exe..."
 $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 was not found. Install it from https://jrsoftware.org/isinfo.php; the portable zip is made.' }
 & $iscc /Q "/DMyAppVersion=$version" (Join-Path $PSScriptRoot 'installer.iss')
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit code $LASTEXITCODE)." }
-Remove-Item (Join-Path $out 'BetterVolumeMixer.exe')
+Remove-Item -Recurse -Force (Join-Path $out 'stage')
 "Ready in release\out:"
 Get-ChildItem $out | ForEach-Object { "  {0}  ({1:N0} KB)" -f $_.Name, ($_.Length / 1KB) }
 
@@ -50,18 +65,19 @@ if (-not $m.Success) { throw "CHANGELOG.md has no '## $version' section for the 
 $notes = Join-Path $out 'notes.md'
 Set-Content -Path $notes -Value $m.Groups[1].Value.Trim() -Encoding UTF8
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { 'The GitHub CLI (gh) is not installed: upload the two files to a new release yourself.'; return }
-& gh release view $tag --repo $repo *> $null
-if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists. Raise App.Version in src\App.cs (and add its CHANGELOG.md section) first." }
+& gh release view $tag --repo $App.Repo *> $null
+if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists. Raise the version in $($App.VersionFile) (and add its CHANGELOG.md section) first." }
 # The release's tag goes on the commit GitHub has: it must be this one.
 $head = (& git -C $root rev-parse HEAD).Trim()
 & git -C $root fetch --quiet origin
-$remote = (& git -C $root rev-parse origin/main 2>$null)
-if ($head -ne "$remote".Trim()) { throw "This commit ($($head.Substring(0, 7))) is not on GitHub's main yet: push it first (git push)." }
+$branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
+$remote = (& git -C $root rev-parse "origin/$branch" 2>$null)
+if ($head -ne "$remote".Trim()) { throw "This commit ($($head.Substring(0, 7))) is not on GitHub yet: push it first (git push)." }
 if (-not $Publish) {
-    $answer = Read-Host "Publish $tag to GitHub ($repo) now? (y/n)"
+    $answer = Read-Host "Publish $tag to GitHub ($($App.Repo)) now? (y/n)"
     if ($answer -notmatch '^(y|yes)$') { 'Not published.'; return }
 }
-& gh release create $tag (Join-Path $out 'BetterVolumeMixer-Setup.exe') (Join-Path $out 'BetterVolumeMixer-Portable.zip') `
-    --repo $repo --target $head --title "$tag" --notes-file $notes
+& gh release create $tag (Join-Path $out "$($App.Short)-Setup.exe") (Join-Path $out "$($App.Short)-Portable.zip") `
+    --repo $App.Repo --target $head --title "$tag" --notes-file $notes
 if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }
 "Published $tag. Running copies find it within a day, or at once with Check for updates."
