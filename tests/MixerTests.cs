@@ -602,7 +602,10 @@ static class MixerTests
         Leak.Measure(out blocks1, out kb1);
         Info("leak check over 2000 app list polls (" + sessionsNow + " sessions) and 300 device polls: native session blocks " +
              blocks0 + " -> " + blocks1 + ", private memory " + kb0 + " KB -> " + kb1 + " KB");
-        Check("leak", "no native session objects pile up", blocks1 - blocks0 < 100, (blocks1 - blocks0) + " more blocks");
+        // The count includes freed heap blocks that still hold the text, so it drifts by tens to a
+        // few hundred without growing with the poll count. The leak this guards against added about
+        // 12 per poll (24,000 here).
+        Check("leak", "no native session objects pile up", blocks1 - blocks0 < 1000, (blocks1 - blocks0) + " more blocks");
         Check("leak", "private memory grows less than 4 MB", kb1 - kb0 < 4096, (kb1 - kb0) + " KB");
     }
 
