@@ -445,22 +445,31 @@ namespace BetterMixer
             KeepOnScreen();
         }
 
-        // Columns: wide enough for every channel, up to 90% of the screen. Rows: tall enough for every
-        // channel, up to 90% of the screen.
+        // The window grows to show this many app channels; more than that scroll.
+        internal const int FittedChannels = 10;
+
+        // Columns: wide enough for the channels (up to FittedChannels), up to 90% of the screen.
+        // Rows: tall enough for them, up to 90% of the screen.
         Size FitSize(Rectangle wa)
         {
             int frameW = Width - ClientSize.Width, frameH = Height - ClientSize.Height;
+            int fitted = Math.Max(1, Math.Min(FittedChannels, order.Count));
             if (rowsLook)
             {
                 int content = topBar.Height + deviceCol.Height + separator.Height + appsHeader.Height +
-                              Math.Max(1, order.Count) * ChannelStrip.RowHeight() + Px(4);
+                              fitted * ChannelStrip.RowHeight() + Px(4);
                 int w = Math.Max(Px(560), TopBarWidth()) + frameW;
                 int h = Math.Min(content + frameH, wa.Height * 9 / 10);
                 return new Size(Math.Max(MinimumSize.Width, w), Math.Max(MinimumSize.Height, h));
             }
-            int contentW = deviceCol.Width + separator.Width + Math.Max(1, order.Count) * StripWidth + Px(4);
+            int fixedW = deviceCol.Width + separator.Width + Px(4);
+            int contentW = fixedW + fitted * StripWidth;
             int width = Math.Max(MinimumSize.Width, Math.Min(Math.Max(contentW, TopBarWidth()) + frameW, wa.Width * 9 / 10));
-            return new Size(width, Math.Max(MinimumSize.Height, ColumnsHeight));
+            // With a scroll bar under the channels, the window is taller by the bar, so the sliders
+            // keep their length.
+            bool bar = deviceCol.Width + separator.Width + order.Count * StripWidth + frameW > width;   // as LayoutStrips decides
+            int height = ColumnsHeight + (bar ? SystemInformation.HorizontalScrollBarHeight : 0);
+            return new Size(width, Math.Max(MinimumSize.Height, height));
         }
 
         void KeepOnScreen()

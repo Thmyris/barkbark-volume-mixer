@@ -246,7 +246,10 @@ you disagree.
     channels (up to 90% of the screen wide) and put in the middle of the screen the pointer is on
     (changed at your request on 2026-11-03; it used to reopen where you left it). While open it
     grows and shrinks around its centre as apps come and go, until you resize it yourself; the
-    next open fits it again. Nothing about the window is saved any more. Only one copy runs;
+    next open fits it again. It grows for at most 10 app channels (System Sounds counts as one;
+    at your request, 2026-11-03): past that the size stays and the rest scroll, sideways in
+    columns, down in rows. In columns the window is then taller by the scroll bar, so the
+    sliders keep their length. Nothing about the window is saved any more. Only one copy runs;
     starting it again brings the window forward (also out of the tray).
 
 16. **Looks.** It follows the Windows dark/light app mode and your accent colour, with a dark

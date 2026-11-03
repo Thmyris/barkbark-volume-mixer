@@ -832,20 +832,85 @@ static class MixerTests
     // window's centre.
     static void TestWindowFits()
     {
+        // The apps already playing are hidden first (in the test copy's settings), so the window
+        // starts below the limit whatever is running.
+        List<string> hidden = Ui(delegate
+        {
+            List<string> keys = new List<string>();
+            foreach (AppGroup g in form.Mixer.Groups)
+            {
+                string key = Mixer.HideKey(g);
+                if (g.IsSystem || g.Hidden || Settings.Get(key) != null || keys.Contains(key)) continue;
+                Settings.Set(key, "1");
+                keys.Add(key);
+            }
+            form.PollNow();
+            return keys;
+        });
+        try { FitAcrossTheLimit(); }
+        finally
+        {
+            Ui(delegate
+            {
+                foreach (string key in hidden) Settings.Remove(key);
+                form.PollNow();
+                return 0;
+            });
+        }
+        Info("window size: hid " + hidden.Count + " running apps for the test, then showed them again");
+    }
+
+    static void FitAcrossTheLimit()
+    {
         Ui(delegate { form.Refit(); return 0; });
         Rectangle before = Ui(delegate { return form.Bounds; });
         int sw = Ui(delegate { return form.Strips.Count > 0 ? form.Strips[0].Width : 0; });
-        int pid = StartProbe("F", "BVM Fit Probe", Guid.Empty);
+        int stripH = Ui(delegate { return form.Strips.Count > 0 ? form.Strips[0].Height : 0; });
+        int max = MixerForm.FittedChannels;
+        // Probes are added one by one until there is one channel more than the window fits. Each
+        // one below the limit widens the window by a channel; past it, the width stays and a scroll
+        // bar shows, with the window taller by the bar so the channels keep their height.
+        List<string> tags = new List<string>();
+        Rectangle last = before;
+        string widen = "", past = "";
         long ms;
-        WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
-        Rectangle wide = Ui(delegate { return form.Bounds; });
-        StopProbe("F");
-        WaitUntil(delegate { return StripOf(pid) == null; }, 3000, out ms);
+        try
+        {
+            for (int i = 1; i == 1 || (Ui(delegate { return form.Strips.Count; }) <= max && i <= max + 2); i++)
+            {
+                int n = Ui(delegate { return form.Strips.Count; });
+                string tag = "F" + i;
+                int pid = StartProbe(tag, "BVM Fit Probe " + i, Guid.Empty);
+                tags.Add(tag);
+                WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
+                Rectangle now = Ui(delegate { return form.Bounds; });
+                int c0 = last.Left + last.Width / 2, c1 = now.Left + now.Width / 2;
+                // With few channels the device tiles above can set the width, so a step may add
+                // less than a channel (or nothing); the step to the limit always adds a channel.
+                int d = now.Width - last.Width;
+                bool ok = n < max ? (d == sw || (d >= 0 && d < sw && n < max - 1)) && Math.Abs(c1 - c0) <= 1 : d == 0;
+                if (!ok) widen += " " + (n + 1) + " channels: " + last.Width + " -> " + now.Width;
+                last = now;
+            }
+            past = Ui(delegate
+            {
+                bool heights = true;
+                foreach (ChannelStrip c in form.Strips) heights &= c.Height == stripH;
+                return form.Strips.Count + " " + form.ScrollBar.Visible + " " + heights;
+            });
+            SaveSnapshot("snapshot-scroll.png");
+        }
+        finally
+        {
+            foreach (string t in tags) StopProbe(t);
+        }
+        WaitUntil(delegate { return Ui(delegate { return form.Bounds.Width == before.Width; }); }, 3000, out ms);
         Rectangle back = Ui(delegate { return form.Bounds; });
-        int c0 = before.Left + before.Width / 2, c1 = wide.Left + wide.Width / 2;
-        Check("window size", "a new app widens the window by one channel, keeping its centre; it narrows back when the app leaves",
-            wide.Width == before.Width + sw && Math.Abs(c1 - c0) <= 1 && back.Width == before.Width,
-            before.Width + " -> " + wide.Width + " -> " + back.Width + " (channel " + sw + "), centre " + c0 + " -> " + c1);
+        Check("window size", "each new app widens the window by one channel, keeping its centre, up to " + max + " channels",
+            widen == "", widen == "" ? "channel " + sw : widen);
+        Check("window size", "past " + max + " the width stays, a scroll bar shows, and the channels keep their height",
+            past.EndsWith(" True True") && int.Parse(past.Split(' ')[0]) > max, past + " (count, bar, heights " + stripH + ")");
+        Check("window size", "it goes back to its size when the apps leave", back.Size == before.Size, before.Size + " -> " + back.Size);
     }
 
     // The row look: switched by its button, every channel a row, the device's slider in line with
