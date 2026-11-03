@@ -127,6 +127,19 @@ namespace BetterMixer
         [PreserveSig] int GetCurrentPadding(out uint frames);
         [PreserveSig] int IsFormatSupported(int shareMode, IntPtr format, out IntPtr closestMatch);
         [PreserveSig] int GetMixFormat(out IntPtr format);
+        [PreserveSig] int GetDevicePeriod(out long defaultPeriod, out long minimumPeriod);
+        [PreserveSig] int Start();
+        [PreserveSig] int Stop();
+        [PreserveSig] int Reset();
+        [PreserveSig] int SetEventHandle(IntPtr handle);
+        [PreserveSig] int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+    }
+
+    [ComImport, Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioRenderClient
+    {
+        [PreserveSig] int GetBuffer(uint frames, out IntPtr data);
+        [PreserveSig] int ReleaseBuffer(uint frames, uint flags);
     }
 
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]

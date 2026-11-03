@@ -115,6 +115,11 @@ you disagree.
     The meter is a column of small segments beside each slider, lit green from the bottom, that
     rises at once and falls gradually. The unlit segments are a dim grey of their own. (At first it
     was a plain grey bar like the slider track, and you asked why each channel had two sliders.)
+    An app's meter is scaled by that app's level. The sound test found that Windows meters an app
+    before its own level and mute (a -30 dB tone read -30 dB at level 100, at 50 and muted), so the
+    meter did not move when you lowered the slider. It now shows what the app sends on to the device,
+    like the device's meter (which Windows measures after the app levels). A muted app's meter
+    still moves, in grey, so you can see it is making sound.
 
 14. **Input.** Clicking the slider jumps to that level. The wheel moves the channel under the
     pointer by 2 per notch, and touchpad half-notches add up. Shift+wheel, or the wheel over empty
@@ -193,6 +198,10 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   normally, exits on request;
 - the window's size following the apps (one channel wider per app, around its centre), and the
   device's slider lining up with the apps' (with and without the scroll bar);
+- meters with real sound (you asked for it and mute the monitor with its remote): a -30 dBFS tone
+  for about 3 seconds on the device named like "monitor" and no other. The app's meter reads
+  -30 dB and lights the matching segments, shows -36 dB at level 50, the device's meter moves, and
+  both empty after the tone stops (in about 0.35 s). `run_tests.ps1 -SoundDevice ''` skips it;
 - per-tick latency and the leak check;
 - the real exe started with SndVol's arguments (window in about 190 ms, correct size at 125%,
   centred, second start hands over, X exits when there is no taskbar, exits on the install scripts'
@@ -204,8 +213,6 @@ Not verified:
 
 - **`install.ps1` on the real registry**, so the taskbar's "Open Volume mixer" opening this mixer
   is untested end to end. IFEO applies to every start of `SndVol.exe`, so I expect it to work.
-- **Meters with real sound.** The tests are silent by design. Reading the meters and drawing them
-  are tested separately.
 - **The light theme's look**, and Windows 11.
 - **The tray icon on your real taskbar.** The tests never put one there. They call what a click
   calls instead, so the icon itself, its tooltip, and the "hide when in front" timing of a real

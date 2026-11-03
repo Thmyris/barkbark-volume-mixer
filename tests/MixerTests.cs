@@ -46,11 +46,14 @@ static class MixerTests
     // "Start with Windows" writes here in tests, never to the real Run key.
     const string ScratchKey = @"Software\BetterVolumeMixerTest";
     static string realStartupBefore;
+    // Part of the name of the one output device the meter test may play sound on; null = no sound.
+    static string soundDevice;
 
     [STAThread]
     static int Main(string[] args)
     {
         outDir = Path.GetFullPath(args.Length > 0 ? args[0] : "out");
+        soundDevice = args.Length > 1 && args[1].Length > 0 ? args[1] : null;
         binDir = AppDomain.CurrentDomain.BaseDirectory;
         Directory.CreateDirectory(outDir);
 
@@ -109,6 +112,7 @@ static class MixerTests
             Step("scrolling", TestScrolling);
             Step("latency", TestLatency);
             Step("meter", TestMeter);
+            Step("sound", TestSound);
             Step("snapshot", TestSnapshot);
             Step("tray", TestTray);
             Step("start with windows", TestStartWithWindows);
@@ -848,6 +852,96 @@ static class MixerTests
         Check("meter", "the meter is drawn as separate segments, not as a bar like the slider track",
             segments >= 10 && litRuns == want && unlitRuns == segments - want && v[4] == "True",
             "lit " + litRuns + " of " + want + " expected, unlit " + unlitRuns + " of " + (segments - want) + ", " + segments + " segments, own unlit color " + v[4]);
+    }
+
+    // Real sound: a quiet tone (-30 dBFS) on the device the user named, never another one. The
+    // app's meter must read it at its level, the device's meter must move, and both must fall back
+    // to empty when the tone stops. How the app's own level and mute affect its meter is recorded.
+    static void TestSound()
+    {
+        if (soundDevice == null) { Info("no sound device given (run_tests.ps1 -SoundDevice); the meter test with real sound is skipped"); return; }
+        DeviceInfo target = Ui(delegate
+        {
+            foreach (DeviceInfo d in form.Mixer.Devices) if (d.Name.IndexOf(soundDevice, StringComparison.OrdinalIgnoreCase) >= 0) return d;
+            return null;
+        });
+        if (target == null) { Info("no output device named like '" + soundDevice + "'; the meter test with real sound is skipped"); return; }
+        string shownBefore = Ui(delegate { return form.Mixer.Device != null ? form.Mixer.Device.Id : ""; });
+        bool followBefore = Ui(delegate { return form.Mixer.FollowDefault; });
+        if (shownBefore != target.Id) Ui(delegate { form.PickDevice(target.Id); return 0; });
+        const float amp = 0.0316f;   // -30 dBFS
+        int pid = -1;
+        try
+        {
+            pid = StartTone("S", target.Id, amp, 30);
+            long ms;
+            WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
+            Ui(delegate { StripOf(pid).UserSetPercent(100); return 0; });   // Windows may start it at a level it remembers
+            Thread.Sleep(400);   // a few meter periods of steady tone
+            float peak = MaxOver(500, delegate { AppGroup g = GroupOf(pid); return g != null ? g.Peak : 0f; });
+            float master = MaxOver(300, delegate { return form.Mixer.MasterPeak; });
+            string drawn = Ui(delegate { ChannelStrip s = StripOf(pid); return s != null ? s.LitSegments + "/" + s.MeterSegments : "none"; });
+            double db = 20 * Math.Log10(Math.Max(peak, 1e-6f));
+            Check("sound", "the app's meter reads a -30 dBFS tone at -30 dB (within 2 dB)", Math.Abs(db + 30) <= 2,
+                F(db) + " dB, drawn " + drawn + " segments lit, played on " + target.Name);
+            int want = Ui(delegate { ChannelStrip s = StripOf(pid); return s != null ? (int)Math.Round(s.MeterSegments * (1 - db / -60.0)) : -1; });
+            int lit = Ui(delegate { ChannelStrip s = StripOf(pid); return s != null ? s.LitSegments : -2; });
+            Check("sound", "its meter lights the segments for that level", Math.Abs(lit - want) <= 1, lit + " lit, " + want + " expected");
+            Check("sound", "the device's meter moves with it", master >= amp / 4, F(20 * Math.Log10(Math.Max(master, 1e-6f))) + " dB");
+
+            // Windows meters an app before its own level; the mixer applies the level itself.
+            Ui(delegate { StripOf(pid).UserSetPercent(50); return 0; });
+            Thread.Sleep(300);
+            float half = MaxOver(400, delegate { AppGroup g = GroupOf(pid); return g != null ? g.Peak : 0f; });
+            float shownHalf = MaxOver(400, delegate { ChannelStrip s = StripOf(pid); return s != null ? s.ShownPeak : 0f; });
+            double shownDb = -60.0 * (1 - shownHalf);   // the meter's scale: 0 = -60 dB, 1 = 0 dB
+            Check("sound", "at level 50 the app's meter shows 6 dB less (-36 dB, within 2 dB)", Math.Abs(shownDb + 36) <= 2, F(shownDb) + " dB");
+            Ui(delegate { StripOf(pid).UserToggleMute(); return 0; });
+            Thread.Sleep(300);
+            float muted = MaxOver(400, delegate { AppGroup g = GroupOf(pid); return g != null ? g.Peak : 0f; });
+            Ui(delegate { ChannelStrip s = StripOf(pid); s.UserToggleMute(); s.UserSetPercent(100); return 0; });
+            Info("Windows' own meter for the app at level 100: " + F(db) + " dB; at level 50: " + F(20 * Math.Log10(Math.Max(half, 1e-6f))) +
+                 " dB; muted: " + F(20 * Math.Log10(Math.Max(muted, 1e-6f))) + " dB; device meter " + F(20 * Math.Log10(Math.Max(master, 1e-6f))) + " dB");
+
+            StopProbe("S");
+            bool empty = WaitUntil(delegate { return Ui(delegate { ChannelStrip s = StripOf(pid); return s == null || s.ShownPeak == 0f; }); }, 2000, out ms);
+            Check("sound", "the meter falls back to empty after the sound stops", empty, ms + " ms");
+        }
+        finally
+        {
+            if (pid > 0) StopProbe("S");
+            if (shownBefore != target.Id && shownBefore.Length > 0) Ui(delegate { form.PickDevice(shownBefore); return 0; });
+            if (followBefore) Ui(delegate { form.PickDevice(form.Mixer.DefaultId); return 0; });
+        }
+    }
+
+    static float MaxOver(int ms, Func<float> read)
+    {
+        float max = 0f;
+        Stopwatch sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < ms)
+        {
+            float v = Ui(read);
+            if (v > max) max = v;
+            Thread.Sleep(10);
+        }
+        return max;
+    }
+
+    static int StartTone(string tag, string deviceId, float amplitude, int seconds)
+    {
+        string dir = Path.Combine(outDir, "probes");
+        Directory.CreateDirectory(dir);
+        foreach (string f in new string[] { tag + ".ready", tag + ".stop" })
+            if (File.Exists(Path.Combine(dir, f))) File.Delete(Path.Combine(dir, f));
+        string probe = Path.Combine(binDir, "MixerProbe.exe");
+        string args = string.Format(CultureInfo.InvariantCulture, "detach \"{0}\" tone \"{1}\" {2} \"{3}\" {4} {5}", probe, dir, tag, deviceId, amplitude, seconds);
+        ProcessStartInfo psi = new ProcessStartInfo(probe, args);
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        using (Process p = Process.Start(psi)) p.WaitForExit();
+        probeTags.Add(tag);
+        return WaitReady(tag);
     }
 
     static void TestSnapshot()

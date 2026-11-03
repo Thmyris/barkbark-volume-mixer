@@ -13,6 +13,11 @@
 # The real exe runs on its own desktop, so it is a separate copy from one the user has running,
 # and anything it writes (settings, errors.log) goes to tests\out\data-real (BETTERVOLUMEMIXER_DATA,
 # set for the test processes only), not to the user's folder.
+#
+# -SoundDevice: part of the name of the one output device the meter test may play a quiet tone
+# (-30 dBFS, about 3 seconds) on. The default matches "1.monitor (NVIDIA ...)", the screen you mute
+# with its remote. No other device ever gets sound; '' skips the sound test.
+param([string]$SoundDevice = 'monitor')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $bin = Join-Path $root 'bin'
@@ -48,7 +53,7 @@ function Report([bool]$ok, [string]$what, [string]$detail) {
 }
 
 # 1. In-process window tests.
-$r = Run-Exe (Join-Path $bin 'MixerTests.exe') "`"$out`"" 300000
+$r = Run-Exe (Join-Path $bin 'MixerTests.exe') "`"$out`" `"$SoundDevice`"" 300000
 Get-Content (Join-Path $out 'results.txt')
 $failures += $r.Code
 

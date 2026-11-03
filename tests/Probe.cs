@@ -1,4 +1,4 @@
-// Test probe: owns an audio session without making any sound, so the mixer has an app to show.
+// Test probe: owns an audio session, so the mixer has an app to show. Silent, except "tone".
 //
 //   MixerProbe.exe hold <dir> <tag> [name|-] [grouping-guid|-] [seconds] [shared-session-guid|-] [child-tag]
 //       Opens a stream on the default output device and never starts it: no audio is ever written,
@@ -9,6 +9,9 @@
 //       and unmuted, because Windows remembers the last level per exe.
 //       With a child tag it then starts a child probe ("hold <dir> <child-tag> <name>"), as an app
 //       starts a helper process: same name, a grouping of its own.
+//   MixerProbe.exe tone <dir> <tag> <device-id> <amplitude> <seconds>
+//       Makes sound: a 440 Hz sine with the given peak (0-1) on that one device, for the meter
+//       tests. run_tests.ps1 only ever names a device whose name the user gave (-SoundDevice).
 //   MixerProbe.exe detach <exe> <args...>
 //       Starts <exe> without a window and exits at once, so the started process has no living
 //       parent. Tools that claim every session started under Claude (claude-chime) then leave it alone.
@@ -55,7 +58,108 @@ static class Probe
             string child = args.Length > 7 ? args[7] : null;
             return Hold(args[1], args[2], name, grouping, seconds, shared, child);
         }
+        if (args.Length >= 6 && args[0] == "tone")
+            return Tone(args[1], args[2], args[3], float.Parse(args[4], CultureInfo.InvariantCulture), int.Parse(args[5], CultureInfo.InvariantCulture));
         return 2;
+    }
+
+    static readonly Guid FloatSubtype = new Guid("00000003-0000-0010-8000-00aa00389b71");   // KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
+
+    // Plays a 440 Hz sine of the given peak amplitude on one device (never the default one unless
+    // asked for by id), named "BVM Tone Probe". Writes <tag>.ready once it plays; stops at <tag>.stop.
+    static int Tone(string dir, string tag, string deviceId, float amplitude, int seconds)
+    {
+        string ready = Path.Combine(dir, tag + ".ready"), stop = Path.Combine(dir, tag + ".stop");
+        int self = Process.GetCurrentProcess().Id;
+        IMMDeviceEnumerator en = CoreAudio.CreateEnumerator();
+        IMMDevice dev;
+        if (en.GetDevice(deviceId, out dev) != 0 || dev == null) return 3;
+        client = CoreAudio.Activate<IAudioClient>(dev);
+        if (client == null) return 4;
+        IntPtr format;
+        if (client.GetMixFormat(out format) != 0) return 5;
+        int formatTag = Marshal.ReadInt16(format, 0) & 0xFFFF, channels = Marshal.ReadInt16(format, 2);
+        int rate = Marshal.ReadInt32(format, 4), bits = Marshal.ReadInt16(format, 14);
+        bool isFloat = formatTag == 3 || (formatTag == 0xFFFE && ReadGuid(format, 24) == FloatSubtype);
+        if (!(isFloat && bits == 32) && !(!isFloat && bits == 16)) { CoTaskMemFree(format); return 8; }
+        Guid session = Guid.Empty;
+        int hr = client.Initialize(0, 0, 2000000, 0, format, ref session);   // shared mode, 200 ms buffer
+        CoTaskMemFree(format);
+        if (hr != 0) return 6;
+        uint frames;
+        client.GetBufferSize(out frames);
+        Guid iid = typeof(IAudioRenderClient).GUID;
+        object o;
+        if (client.GetService(ref iid, out o) != 0) return 9;
+        IAudioRenderClient render = (IAudioRenderClient)o;
+
+        IAudioSessionControl2 own = null;
+        Stopwatch find = Stopwatch.StartNew();
+        while (own == null && find.ElapsedMilliseconds < 5000)
+        {
+            own = FindOwn(dev, self, Guid.Empty);
+            if (own == null) Thread.Sleep(5);
+        }
+        if (own == null) return 7;
+        Guid ctx = Guid.Empty;
+        own.SetDisplayName("BVM Tone Probe", ref ctx);
+
+        long written = 0;
+        double step = 2 * Math.PI * 440.0 / rate;
+        Stopwatch life = Stopwatch.StartNew();
+        bool started = false;
+        while (!File.Exists(stop) && life.Elapsed.TotalSeconds < seconds)
+        {
+            uint padding;
+            client.GetCurrentPadding(out padding);
+            uint n = frames - padding;
+            IntPtr data;
+            if (n > 0 && render.GetBuffer(n, out data) == 0)
+            {
+                if (isFloat)
+                {
+                    float[] buf = new float[n * channels];
+                    for (int f = 0; f < n; f++)
+                    {
+                        float v = (float)(amplitude * Math.Sin(step * (written + f)));
+                        for (int c = 0; c < channels; c++) buf[f * channels + c] = v;
+                    }
+                    Marshal.Copy(buf, 0, data, buf.Length);
+                }
+                else
+                {
+                    short[] buf = new short[n * channels];
+                    for (int f = 0; f < n; f++)
+                    {
+                        short v = (short)(32767 * amplitude * Math.Sin(step * (written + f)));
+                        for (int c = 0; c < channels; c++) buf[f * channels + c] = v;
+                    }
+                    Marshal.Copy(buf, 0, data, buf.Length);
+                }
+                written += n;
+                render.ReleaseBuffer(n, 0);
+            }
+            if (!started)
+            {
+                client.Start();
+                started = true;
+                File.WriteAllText(ready + ".tmp", self.ToString(CultureInfo.InvariantCulture));
+                File.Move(ready + ".tmp", ready);
+            }
+            Thread.Sleep(20);
+        }
+        client.Stop();
+        ISimpleAudioVolume vol = (ISimpleAudioVolume)own;
+        vol.SetMasterVolume(1f, ref ctx);
+        vol.SetMute(false, ref ctx);
+        return 0;
+    }
+
+    static Guid ReadGuid(IntPtr p, int offset)
+    {
+        byte[] b = new byte[16];
+        Marshal.Copy(new IntPtr(p.ToInt64() + offset), b, 0, 16);
+        return new Guid(b);
     }
 
     static int Hold(string dir, string tag, string name, Guid grouping, int seconds, Guid shared, string childTag)

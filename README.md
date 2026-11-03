@@ -71,11 +71,14 @@ apps come and go (until you resize it). Unexpected errors go to
 ## Tests
 
 ```powershell
-.\tests\run_tests.ps1
+.\tests\run_tests.ps1                    # plays a quiet tone on the device named like "monitor"
+.\tests\run_tests.ps1 -SoundDevice ''    # completely silent
 ```
 
-End-to-end against the real Windows audio stack. Nothing is audible: the test apps (`MixerProbe.exe`)
-open audio streams but never start them. No window shows or takes focus: the in-process tests keep
+End-to-end against the real Windows audio stack. The test apps (`MixerProbe.exe`) open audio streams
+but never start them, except one: the meter test plays a quiet tone (-30 dBFS, about 3 seconds) on
+the one device whose name contains `-SoundDevice` (default `monitor`), and is skipped when there is
+none. No other device ever gets sound. No window shows or takes focus: the in-process tests keep
 their window transparent, off-screen and unable to activate (`tests\QuietWindows.cs`), and the real
 exe runs on a separate desktop that is never displayed (`tests\HiddenDesktop.cs`). That desktop has
 no taskbar, so no test puts a tray icon on yours; the in-process tests never show theirs. The real

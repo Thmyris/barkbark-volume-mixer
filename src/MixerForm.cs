@@ -747,7 +747,9 @@ namespace BetterMixer
                 ChannelStrip s;
                 if (!strips.TryGetValue(g.Key, out s)) continue;
                 if (g.Read(out level, out mute)) s.SetState(Pct(level), mute);
-                s.SetPeak(g.Peak);
+                // Windows meters an app before its own level, so it is applied here: the meter shows
+                // what the app sends on, and follows the slider while it is dragged.
+                s.SetPeak(g.Peak * s.Percent / 100f);
             }
         }
 
