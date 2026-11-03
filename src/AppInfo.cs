@@ -65,10 +65,14 @@ namespace BetterMixer
             handle = IntPtr.Zero;
         }
 
+        // A Store app's package name ("WhatsApp"), else the exe's description, else its file name.
         static string Describe(int pid, string exe)
         {
             if (exe.Length > 0)
             {
+                string root = Package.Root(exe);
+                string packaged = root != null ? Package.DisplayName(root) : null;
+                if (!string.IsNullOrEmpty(packaged)) return packaged;
                 try
                 {
                     FileVersionInfo fv = FileVersionInfo.GetVersionInfo(exe);
@@ -118,6 +122,71 @@ namespace BetterMixer
         {
             foreach (ProcInfo p in byPid.Values) p.Dispose();
             byPid.Clear();
+        }
+    }
+
+    // Store (MSIX) packages: the folder an exe's package lives in, and the package's display name.
+    public static class Package
+    {
+        static readonly Dictionary<string, string> names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // The folder holding AppxManifest.xml for the exe's package (the exe may sit in a subfolder),
+        // or null for an exe that is not in a package.
+        public static string Root(string exe)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(exe);
+                for (int i = 0; i < 4 && !string.IsNullOrEmpty(dir); i++)
+                {
+                    if (File.Exists(Path.Combine(dir, "AppxManifest.xml"))) return dir;
+                    dir = Path.GetDirectoryName(dir);
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        // <Properties><DisplayName> of the package, resolved when it is an "ms-resource:" reference.
+        // Null when there is none or it cannot be resolved.
+        public static string DisplayName(string root)
+        {
+            string cached;
+            if (names.TryGetValue(root, out cached)) return cached;
+            string result = null;
+            try
+            {
+                string xml = File.ReadAllText(Path.Combine(root, "AppxManifest.xml"));
+                Match m = Regex.Match(xml, @"<Properties>.*?<DisplayName>\s*([^<]+?)\s*</DisplayName>", RegexOptions.Singleline);
+                if (m.Success)
+                {
+                    string v = System.Net.WebUtility.HtmlDecode(m.Groups[1].Value);
+                    if (!v.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase)) result = v;
+                    else
+                    {
+                        Match id = Regex.Match(xml, "<Identity[^>]*\\sName=\"([^\"]+)\"");
+                        if (id.Success) result = ResolveResource(Path.GetFileName(root), id.Groups[1].Value, v.Substring(12));
+                    }
+                }
+            }
+            catch { result = null; }
+            names[root] = result;
+            return result;
+        }
+
+        // "ms-resource:AppName", "ms-resource:/Resources/AppName" and "ms-resource://Name/Resources/AppName"
+        // all name a string in the package's resources.
+        static string ResolveResource(string fullName, string name, string key)
+        {
+            string[] uris = key.StartsWith("//") ? new string[] { "ms-resource:" + key }
+                : key.StartsWith("/") ? new string[] { "ms-resource://" + name + key }
+                : new string[] { "ms-resource://" + name + "/resources/" + key, "ms-resource://" + name + "/" + key };
+            foreach (string u in uris)
+            {
+                string r = Names.Resolve("@{" + fullName + "?" + u + "}");
+                if (r.Length > 0) return r;
+            }
+            return null;
         }
     }
 
@@ -243,9 +312,9 @@ namespace BetterMixer
         // preferring the "unplated" variants drawn for the taskbar.
         static string PackageLogo(string exe, int size)
         {
-            string dir = Path.GetDirectoryName(exe);
+            string dir = Package.Root(exe);
+            if (dir == null) return null;
             string manifest = Path.Combine(dir, "AppxManifest.xml");
-            if (!File.Exists(manifest)) return null;
             Match m = Regex.Match(File.ReadAllText(manifest), "Square44x44Logo=\"([^\"]+)\"");
             if (!m.Success) return null;
             string logo = Path.Combine(dir, m.Groups[1].Value);

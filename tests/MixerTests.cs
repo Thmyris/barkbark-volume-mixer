@@ -193,9 +193,21 @@ static class MixerTests
                 return "";
             });
             if (store.Length > 0)
+            {
                 Check("helpers", "a Store app gets its exe icon or its package logo (" + Path.GetFileName(store) + ")",
                     Hash(ic.Get("exe:" + store, 32)) != generic, store);
-            else Info("no Store app has a session now; package logo check skipped");
+                string root = Package.Root(store);
+                string want = root != null ? Package.DisplayName(root) : null;
+                string got = Ui(delegate
+                {
+                    foreach (AppGroup g in form.Mixer.Groups)
+                        foreach (Session s in g.Sessions)
+                            if (s.Proc != null && s.Proc.ExePath == store) return s.Proc.Description;
+                    return "";
+                });
+                Check("helpers", "a Store app is named after its package", want != null && got == want, "'" + got + "' vs '" + want + "'");
+            }
+            else Info("no Store app has a session now; package logo and name checks skipped");
 
             // Every app that has a session now gets a channel (nothing Windows lists is hidden).
             Dictionary<string, string> live = Independent.AllSessions();
