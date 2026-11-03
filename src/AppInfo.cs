@@ -269,6 +269,19 @@ namespace BetterMixer
             return png != null ? FromPng(png, size) : null;
         }
 
+        // An icon at exactly this size (no scaling blur), or null. The caller owns it.
+        public static Icon LoadIcon(string file, int index, int size)
+        {
+            if (!File.Exists(file)) return null;
+            IntPtr[] icons = new IntPtr[1];
+            if (PrivateExtractIconsW(file, index, size, size, icons, null, 1, 0) != 1 || icons[0] == IntPtr.Zero) return null;
+            try
+            {
+                using (Icon ic = Icon.FromHandle(icons[0])) return (Icon)ic.Clone();
+            }
+            finally { DestroyIcon(icons[0]); }
+        }
+
         // A negative index is a resource id, as in "mmres.dll,-3010".
         static Bitmap Extract(string file, int index, int size)
         {

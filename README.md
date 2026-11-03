@@ -24,8 +24,10 @@ the wheel over empty space, scrolls the row sideways.
 Keyboard: Tab between channels, Up/Down 1, PageUp/PageDown 10, Home 100, End 0, M or Space mute,
 Left/Right next channel, Esc closes.
 
-Only one copy runs: starting it again brings the open window forward. Closing the window ends the
-program; nothing stays in the background.
+It has a tray icon. Closing the window (X, Alt+F4 or Esc) hides it there; while hidden it does no
+work at all. Click the tray icon to open the mixer (or hide it, when it is already in front);
+right-click for "Open Volume Mixer" and "Exit". Exit is the only way to end the program yourself.
+Only one copy runs: starting it again brings its window forward, also when it is hidden in the tray.
 
 ## Use
 
@@ -35,6 +37,10 @@ Build (needs only the `csc.exe` of .NET Framework 4, which ships with Windows 10
 .\build.ps1
 .\bin\BetterVolumeMixer.exe
 ```
+
+A copy running from `bin` locks its exe. `build.ps1` then renames it to
+`BetterVolumeMixer.old-<time>.exe` and builds a new one; exit the old copy from its tray icon to use
+the new build. Old copies are deleted by the next build once nothing runs them.
 
 Make Windows open it everywhere it would open the old mixer (taskbar speaker > "Open Volume mixer",
 Win+R `sndvol`, shortcuts, other programs). From an elevated PowerShell:
@@ -46,7 +52,9 @@ Win+R `sndvol`, shortcuts, other programs). From an elevated PowerShell:
 
 `install.ps1` uses the "Image File Execution Options" Debugger value for `SndVol.exe` (the way
 Process Explorer replaces Task Manager). `SndVol.exe` itself is not changed. It will not replace a
-redirect another program set unless you pass `-Force`.
+redirect another program set unless you pass `-Force`. Both scripts first make a running installed
+copy exit (through the event `Local\BetterVolumeMixer.Exit.<pid>` it listens on), and end it only if
+it has not exited after 3 seconds.
 
 Window position and height are kept in `%LOCALAPPDATA%\BetterVolumeMixer\window.txt`; unexpected
 errors go to `errors.log` next to it.
@@ -60,15 +68,20 @@ errors go to `errors.log` next to it.
 End-to-end against the real Windows audio stack. Nothing is audible: the test apps (`MixerProbe.exe`)
 open audio streams but never start them. No window shows or takes focus: the in-process tests keep
 their window transparent, off-screen and unable to activate (`tests\QuietWindows.cs`), and the real
-exe runs on a separate desktop that is never displayed (`tests\HiddenDesktop.cs`). Real apps' levels
-are only read, and the test checks they are unchanged at the end. The device level and mute test
-runs on a device whose level can change, other than the default when there is one, and puts it back.
+exe runs on a separate desktop that is never displayed (`tests\HiddenDesktop.cs`). That desktop has
+no taskbar, so no test puts a tray icon on yours; the in-process tests never show theirs. The real
+exe there is a separate copy from one you have running, and saves its window position under
+`tests\out` (`BETTERVOLUMEMIXER_DATA`). Real apps' levels are only read, and the test checks they
+are unchanged at the end. The device level and mute test runs on a device whose level can change,
+other than the default when there is one, and puts it back.
 
 Covered: apps appearing, naming, grouping, ordering, leaving; setting levels and mute from the mixer
 by mouse, wheel and keyboard; changes made elsewhere showing up; device level and locked devices;
-device switching; the single-copy hand-over; sideways scrolling; per-tick latency; a native memory
-leak check; start-up of the real exe with `SndVol.exe`'s arguments; `install.ps1`/`uninstall.ps1`
-against scratch registry keys. Pictures of the window land in `tests\out\`.
+device switching; the single-copy hand-over; sideways scrolling; the tray (hide on X and Esc, no
+polling while hidden, opening from the icon and menu, Exit); per-tick latency; a native memory leak
+check; start-up of the real exe with `SndVol.exe`'s arguments; `install.ps1`/`uninstall.ps1`
+against scratch registry keys, including making a running copy exit. Pictures of the window land in
+`tests\out\`.
 
 ## Files
 
@@ -78,7 +91,7 @@ against scratch registry keys. Pictures of the window land in `tests\out\`.
 | `src\Mixer.cs` | the polled model: devices, sessions, grouping into channels |
 | `src\AppInfo.cs` | app names, icons (exe, resource, Store package logo), process liveness |
 | `src\ChannelStrip.cs` | one channel: owner-drawn slider, meter, mute button, input |
-| `src\MixerForm.cs` | the window |
+| `src\MixerForm.cs` | the window and its tray icon |
 | `src\Theme.cs` | dark/light colors, accent, dark title bar and controls |
 | `src\Program.cs` | entry point and single-copy hand-over |
 | `docs\DECISIONS.md` | the design decisions, with reasons |

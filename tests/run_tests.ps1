@@ -5,8 +5,13 @@
 # 1. MixerTests.exe: the mixer window with probe apps (see tests\MixerTests.cs for the list).
 # 2. Process start-up baseline: how long an empty .NET Framework exe takes to start.
 # 3. The real BetterVolumeMixer.exe, started the way Windows starts it in place of SndVol.exe:
-#    window time, single copy (a second start hands over and exits), and a clean close.
+#    window time, single copy (a second start hands over and exits), the X button with no taskbar
+#    to hide in, and the exit request the install scripts send.
 # 4. install.ps1 and uninstall.ps1, against scratch registry keys (tests\test_install.ps1).
+#
+# The real exe runs on its own desktop, so it is a separate copy from one the user has running,
+# and its saved window position goes to tests\out\data-real (BETTERVOLUMEMIXER_DATA, set for the
+# test processes only), not the user's.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $bin = Join-Path $root 'bin'
@@ -17,9 +22,12 @@ $failures = 0
 & (Join-Path $root 'build.ps1') -Tests
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
+$dataReal = Join-Path $out 'data-real'
 
-function Run-Exe($exe, [string]$arguments, $timeoutMs) {
+# $dataDir, when given, is set as BETTERVOLUMEMIXER_DATA for that process (and the ones it starts) only.
+function Run-Exe($exe, [string]$arguments, $timeoutMs, $dataDir) {
     $psi = New-Object Diagnostics.ProcessStartInfo $exe, $arguments
+    if ($dataDir) { $psi.EnvironmentVariables['BETTERVOLUMEMIXER_DATA'] = $dataDir }
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
@@ -51,39 +59,25 @@ $times = foreach ($i in 1..3) {
 }
 "INFO an empty .NET Framework exe starts and exits in $(($times | Measure-Object -Minimum).Minimum) ms (best of 3)"
 
-# 3. The real exe on a hidden desktop. It shares the single-copy lock with a mixer the user has
-# open, so skip this part while one runs. Its window position is saved on close; put the user's
-# saved state back afterwards.
-if (Get-Process BetterVolumeMixer -ErrorAction SilentlyContinue) {
-    "SKIP real exe: a Better Volume Mixer is running"
-} else {
-    $data = Join-Path $env:LOCALAPPDATA 'BetterVolumeMixer'
-    $placement = Join-Path $data 'window.txt'
-    $hadData = Test-Path $data
-    $savedPlacement = if (Test-Path $placement) { [IO.File]::ReadAllBytes($placement) } else { $null }
-    try {
-        if ($savedPlacement) { Remove-Item $placement }   # first-start size; put back below
-        $sndvol = Join-Path $env:WINDIR 'System32\SndVol.exe'
-        $png = Join-Path $out 'snapshot-real.png'
-        $r = Run-Exe (Join-Path $bin 'HiddenDesktop.exe') "`"$png`" `"$(Join-Path $bin 'BetterVolumeMixer.exe')`" `"$sndvol`" -f 12345678" 60000
-        $line = $r.Out.Trim()
-        "INFO real exe: $line"
-        $h = @{}
-        foreach ($pair in ($line -replace ' title=.*$', '') -split ' ') { $k, $v = $pair -split '=', 2; $h[$k] = $v }
-        $title = if ($line -match 'title=(.*)$') { $Matches[1] } else { '' }
-        Report ([int]$h['window_ms'] -ge 0 -and [int]$h['window_ms'] -le $startupBudgetMs) "real exe: window up within $startupBudgetMs ms when started with SndVol's arguments" "$($h['window_ms']) ms"
-        Report ($title -like 'Volume Mixer*') 'real exe: window title' $title
-        $wantHeight = [Math]::Round(470 * [int]$h['dpi'] / 96)
-        Report ([int]$h['height'] -eq $wantHeight) "real exe: window sized for the screen's DPI ($($h['dpi']))" "$($h['width'])x$($h['height']), height should be $wantHeight"
-        Report ([int]$h['second_code'] -eq 0 -and [int]$h['second_exit_ms'] -ge 0 -and [int]$h['second_exit_ms'] -le $startupBudgetMs) 'real exe: a second start hands over to the first and exits' "code $($h['second_code']) after $($h['second_exit_ms']) ms"
-        Report ([int]$h['windows'] -eq 1) 'real exe: still exactly one window' $h['windows']
-        Report ([int]$h['closed'] -eq 1) 'real exe: closes cleanly' $h['closed']
-    } finally {
-        if ($savedPlacement) { [IO.File]::WriteAllBytes($placement, $savedPlacement) }
-        elseif (Test-Path $placement) { Remove-Item $placement }
-        if (-not $hadData -and (Test-Path $data) -and -not (Get-ChildItem $data)) { Remove-Item $data }
-    }
-}
+# 3. The real exe on a hidden desktop.
+$sndvol = Join-Path $env:WINDIR 'System32\SndVol.exe'
+$png = Join-Path $out 'snapshot-real.png'
+$r = Run-Exe (Join-Path $bin 'HiddenDesktop.exe') "`"$png`" `"$(Join-Path $bin 'BetterVolumeMixer.exe')`" `"$sndvol`" -f 12345678" 60000 $dataReal
+$line = $r.Out.Trim()
+"INFO real exe: $line"
+$h = @{}
+foreach ($pair in ($line -replace ' title=.*$', '') -split ' ') { $k, $v = $pair -split '=', 2; $h[$k] = $v }
+$title = if ($line -match 'title=(.*)$') { $Matches[1] } else { '' }
+Report ([int]$h['window_ms'] -ge 0 -and [int]$h['window_ms'] -le $startupBudgetMs) "real exe: window up within $startupBudgetMs ms when started with SndVol's arguments" "$($h['window_ms']) ms"
+Report ($title -like 'Volume Mixer*') 'real exe: window title' $title
+$wantHeight = [Math]::Round(470 * [int]$h['dpi'] / 96)
+Report ([int]$h['height'] -eq $wantHeight) "real exe: window sized for the screen's DPI ($($h['dpi']))" "$($h['width'])x$($h['height']), height should be $wantHeight"
+Report ([int]$h['second_code'] -eq 0 -and [int]$h['second_exit_ms'] -ge 0 -and [int]$h['second_exit_ms'] -le $startupBudgetMs) 'real exe: a second start hands over to the first and exits' "code $($h['second_code']) after $($h['second_exit_ms']) ms"
+Report ([int]$h['windows'] -eq 1) 'real exe: still exactly one window' $h['windows']
+Report ([int]$h['taskbar'] -eq 0) "real exe: the test desktop has no taskbar, so the test copy's tray icon cannot reach yours" $h['taskbar']
+Report ([int]$h['x_closed'] -eq 1) 'real exe: with no taskbar to hide in, the X button exits cleanly' $h['x_closed']
+Report ([int]$h['exit_closed'] -eq 1) 'real exe: exits cleanly on the exit request the install scripts send' $h['exit_closed']
+Report (Test-Path (Join-Path $dataReal 'window.txt')) 'real exe: saves its window position in the folder BETTERVOLUMEMIXER_DATA names' $dataReal
 
 # 4. install.ps1 / uninstall.ps1 against scratch registry keys and folders.
 & (Join-Path $PSScriptRoot 'test_install.ps1')

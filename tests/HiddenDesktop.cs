@@ -1,14 +1,22 @@
 // Runs the real mixer exe on a desktop of its own that is never shown, so the test can start it
-// without any window appearing on the user's screen or taking the user's focus.
+// without any window appearing on the user's screen or taking the user's focus. That desktop has
+// no taskbar, so the mixer's tray icon cannot reach the user's taskbar either.
 //
 //   HiddenDesktop.exe <snapshot.png> <exe> [args...]
 //
 // 1. starts <exe> [args...] there and times how long until its window is visible;
 // 2. starts a second copy, which must hand over to the first and exit;
 // 3. checks the first copy still has exactly one window, saves a picture of it (PrintWindow);
-// 4. closes it with WM_CLOSE.
-// Prints one line: window_ms=<n> second_exit_ms=<n> second_code=<n> windows=<n> closed=<0|1>
-//                  width=<px> height=<px> dpi=<n> title=<...>
+// 4. checks no taskbar can be found from that desktop;
+// 5. clicks the X button (WM_SYSCOMMAND SC_CLOSE): with no taskbar to hide in, it must exit;
+// 6. starts a third copy and sets its exit event, as install.ps1 and uninstall.ps1 do; it must exit.
+// Prints one line: window_ms=<n> second_exit_ms=<n> second_code=<n> windows=<n> taskbar=<0|1>
+//                  x_closed=<0|1> exit_closed=<0|1> width=<px> height=<px> dpi=<n> title=<...>
+//
+//   HiddenDesktop.exe hold <seconds> <exe> [args...]
+//
+// Starts <exe> there, prints "pid=<n>" once its window is up, then waits up to <seconds> for it
+// to exit and prints "exit_code=<n>" (or "exit_code=timeout", after ending it).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -48,6 +56,7 @@ static class HiddenDesktop
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags,
         IntPtr env, string dir, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
@@ -57,31 +66,91 @@ static class HiddenDesktop
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 
     const uint GENERIC_ALL = 0x10000000;
-    const int WM_CLOSE = 0x10;
+    const int WM_SYSCOMMAND = 0x0112, SC_CLOSE = 0xF060;
 
     static IntPtr desk;
     static string deskName;
 
     static int Main(string[] args)
     {
-        if (args.Length < 2) { Console.Error.WriteLine("usage: HiddenDesktop <snapshot.png> <exe> [args...]"); return 2; }
+        bool hold = args.Length > 0 && args[0] == "hold";
+        if (args.Length < (hold ? 3 : 2))
+        {
+            Console.Error.WriteLine("usage: HiddenDesktop <snapshot.png> <exe> [args...]\n       HiddenDesktop hold <seconds> <exe> [args...]");
+            return 2;
+        }
         SetProcessDPIAware();   // real pixel sizes, like the mixer itself
-        string png = args[0];
-        StringBuilder cmd = new StringBuilder("\"" + args[1] + "\"");
-        for (int i = 2; i < args.Length; i++) cmd.Append(" \"").Append(args[i]).Append('"');
+        int first = hold ? 2 : 1;
+        StringBuilder cmd = new StringBuilder("\"" + args[first] + "\"");
+        for (int i = first + 1; i < args.Length; i++) cmd.Append(" \"").Append(args[i]).Append('"');
 
         deskName = "BetterMixerTest" + Process.GetCurrentProcess().Id;
         desk = CreateDesktopW(deskName, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero);
         if (desk == IntPtr.Zero) { Console.Error.WriteLine("CreateDesktop failed: " + Marshal.GetLastWin32Error()); return 3; }
 
         string result = "";
-        // Window calls run on a thread that belongs to the hidden desktop.
-        Thread t = new Thread(delegate() { result = Run(cmd.ToString(), png); });
+        // Window calls (and broadcasts, which reach only this desktop) run on a thread that
+        // belongs to the hidden desktop.
+        Thread t = new Thread(delegate()
+        {
+            result = hold ? Hold(cmd.ToString(), int.Parse(args[1]) * 1000) : Run(cmd.ToString(), args[0]);
+        });
         t.Start();
         t.Join();
         CloseDesktop(desk);
         Console.WriteLine(result);
         return 0;
+    }
+
+    static string Hold(string cmd, int timeoutMs)
+    {
+        if (!SetThreadDesktop(desk)) return "error=SetThreadDesktop";
+        PROCESS_INFORMATION p;
+        if (!Start(cmd, out p)) return "error=start " + Marshal.GetLastWin32Error();
+        try
+        {
+            if (WaitForWindow(p.dwProcessId, 10000) == IntPtr.Zero) return "error=no window";
+            Console.WriteLine("pid=" + p.dwProcessId);
+            Console.Out.Flush();
+            if (WaitForSingleObject(p.hProcess, (uint)timeoutMs) != 0) return "exit_code=timeout";
+            uint code;
+            GetExitCodeProcess(p.hProcess, out code);
+            return "exit_code=" + (int)code;
+        }
+        finally
+        {
+            if (WaitForSingleObject(p.hProcess, 0) != 0) TerminateProcess(p.hProcess, 1);
+            CloseHandle(p.hProcess);
+            CloseHandle(p.hThread);
+        }
+    }
+
+    static IntPtr WaitForWindow(int pid, int timeoutMs)
+    {
+        Stopwatch sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < timeoutMs)
+        {
+            List<IntPtr> w = Windows(pid);
+            if (w.Count > 0) return w[0];
+            Thread.Sleep(5);
+        }
+        return IntPtr.Zero;
+    }
+
+    // What install.ps1 and uninstall.ps1 do to make a running copy exit.
+    static bool RequestExit(int pid)
+    {
+        EventWaitHandle e;
+        if (!EventWaitHandle.TryOpenExisting(@"Local\BetterVolumeMixer.Exit." + pid, out e)) return false;
+        using (e) e.Set();
+        return true;
+    }
+
+    // Exited with code 0 within timeoutMs.
+    static bool ExitsCleanly(PROCESS_INFORMATION p, uint timeoutMs)
+    {
+        uint code;
+        return WaitForSingleObject(p.hProcess, timeoutMs) == 0 && GetExitCodeProcess(p.hProcess, out code) && code == 0;
     }
 
     static string Run(string cmd, string png)
@@ -90,15 +159,10 @@ static class HiddenDesktop
         Stopwatch sw = Stopwatch.StartNew();
         PROCESS_INFORMATION first;
         if (!Start(cmd, out first)) return "error=start " + Marshal.GetLastWin32Error();
+        PROCESS_INFORMATION third = new PROCESS_INFORMATION();
         try
         {
-            IntPtr window = IntPtr.Zero;
-            while (sw.ElapsedMilliseconds < 10000)
-            {
-                List<IntPtr> w = Windows(first.dwProcessId);
-                if (w.Count > 0) { window = w[0]; break; }
-                Thread.Sleep(5);
-            }
+            IntPtr window = WaitForWindow(first.dwProcessId, 10000);
             long windowMs = window != IntPtr.Zero ? sw.ElapsedMilliseconds : -1;
             Thread.Sleep(500);   // let it settle before starting the second copy
 
@@ -130,21 +194,33 @@ static class HiddenDesktop
             GetWindowRect(window, out wr);
             uint dpi = GetDpiForWindow(window);
             string title = "";
+            bool taskbar = FindWindowW("Shell_TrayWnd", null) != IntPtr.Zero;
+            bool xClosed = false;
             if (window != IntPtr.Zero)
             {
                 title = Text(window);
                 Snapshot(window, png);
-                PostMessage(window, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                PostMessage(window, WM_SYSCOMMAND, new IntPtr(SC_CLOSE), IntPtr.Zero);
+                xClosed = ExitsCleanly(first, 5000);
             }
-            bool closed = WaitForSingleObject(first.hProcess, 5000) == 0;
-            return string.Format("window_ms={0} second_exit_ms={1} second_code={2} windows={3} closed={4} width={6} height={7} dpi={8} title={5}",
-                windowMs, secondMs, secondCode, windows, closed ? 1 : 0, title, wr.Right - wr.Left, wr.Bottom - wr.Top, dpi);
+
+            bool exitClosed = false;
+            if (Start(cmd, out third) && WaitForWindow(third.dwProcessId, 10000) != IntPtr.Zero)
+                exitClosed = RequestExit(third.dwProcessId) && ExitsCleanly(third, 5000);
+            return string.Format("window_ms={0} second_exit_ms={1} second_code={2} windows={3} taskbar={4} x_closed={5} " +
+                "exit_closed={6} width={7} height={8} dpi={9} title={10}",
+                windowMs, secondMs, secondCode, windows, taskbar ? 1 : 0, xClosed ? 1 : 0, exitClosed ? 1 : 0,
+                wr.Right - wr.Left, wr.Bottom - wr.Top, dpi, title);
         }
         finally
         {
-            if (WaitForSingleObject(first.hProcess, 0) != 0) TerminateProcess(first.hProcess, 1);
-            CloseHandle(first.hProcess);
-            CloseHandle(first.hThread);
+            foreach (PROCESS_INFORMATION p in new PROCESS_INFORMATION[] { first, third })
+            {
+                if (p.hProcess == IntPtr.Zero) continue;
+                if (WaitForSingleObject(p.hProcess, 0) != 0) TerminateProcess(p.hProcess, 1);
+                CloseHandle(p.hProcess);
+                CloseHandle(p.hThread);
+            }
         }
     }
 

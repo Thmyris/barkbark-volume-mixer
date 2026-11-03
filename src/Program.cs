@@ -2,10 +2,12 @@
 //
 // Arguments are ignored. When installed in place of SndVol.exe (install.ps1), Windows starts this
 // program with SndVol's path and switches as arguments, and every way of opening the old mixer
-// opens this one. Only one copy runs; starting it again brings the open window to the front.
+// opens this one. Only one copy runs per desktop; starting it again brings its window to the
+// front, also when the window was closed to the tray icon.
 using System;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -28,6 +30,24 @@ namespace BetterMixer
         static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")]
         static extern bool AllowSetForegroundWindow(int pid);
+        [DllImport("user32.dll")]
+        static extern IntPtr GetThreadDesktop(int threadId);
+        [DllImport("kernel32.dll")]
+        static extern int GetCurrentThreadId();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern bool GetUserObjectInformationW(IntPtr obj, int index, StringBuilder info, int length, out int needed);
+        const int UOI_NAME = 2;
+
+        // "Default" for the normal desktop. A copy on another desktop (the tests run one on a
+        // desktop that is never shown) could not show its window here, so each desktop gets its own.
+        static string DesktopName()
+        {
+            StringBuilder sb = new StringBuilder(256);
+            int needed;
+            if (GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME, sb, sb.Capacity * 2, out needed) && sb.Length > 0)
+                return sb.ToString();
+            return "Default";
+        }
 
         [STAThread]
         static int Main(string[] args)
@@ -36,15 +56,20 @@ namespace BetterMixer
             try
             {
                 bool created;
-                try { mutex = new Mutex(true, MutexName, out created); }
+                try { mutex = new Mutex(true, MutexName + "." + DesktopName(), out created); }
                 catch (UnauthorizedAccessException) { created = true; }   // held by an elevated copy; run on our own
                 if (!created)
                 {
                     // Let the running copy take the foreground (it may, since the user just started us).
+                    // A broadcast reaches only the windows on this desktop.
                     AllowSetForegroundWindow(ASFW_ANY);
                     PostMessage(HWND_BROADCAST, MixerForm.ShowMessage, IntPtr.Zero, IntPtr.Zero);
                     return 0;
                 }
+
+                // The tests point this at a scratch folder, so they never touch the user's saved position.
+                string dataDir = Environment.GetEnvironmentVariable("BETTERVOLUMEMIXER_DATA");
+                if (!string.IsNullOrEmpty(dataDir)) MixerForm.DataDir = dataDir;
 
                 SetProcessDPIAware();
                 Application.EnableVisualStyles();

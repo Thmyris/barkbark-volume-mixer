@@ -24,14 +24,20 @@ namespace BetterMixer
         static extern bool SetForegroundWindow(IntPtr hwnd);
         [DllImport("user32.dll")]
         static extern IntPtr WindowFromPoint(Point p);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr FindWindowW(string cls, string title);
 
         // Posted by a second copy of the program to ask this one to come to the front.
         public static readonly int ShowMessage = RegisterWindowMessageW("BetterVolumeMixer.Show.v1");
+        // Sent by Explorer when the taskbar is created again (after Explorer restarts).
+        static readonly int TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+        static readonly int ProcessId = System.Diagnostics.Process.GetCurrentProcess().Id;
 
         const int TickMs = 33;          // levels and meters, about 30 times a second
         const int SessionEvery = 8;     // app list about 4 times a second
         const int DeviceEvery = 30;     // device list about once a second
         const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E;
+        const int WM_SYSCOMMAND = 0x0112, SC_CLOSE = 0xF060;
         const string FallbackDeviceIcon = @"%SystemRoot%\System32\mmres.dll,-3010";
 
         readonly Mixer mixer;
@@ -53,6 +59,12 @@ namespace BetterMixer
         readonly Panel viewport = new Panel();
         readonly HScrollBar hbar = new HScrollBar();
         readonly ToolTip tips = new ToolTip();
+        readonly NotifyIcon tray = new NotifyIcon();
+        readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
+        int deactivatedAt = Environment.TickCount - 100000;
+        bool inFrontAtTrayClick;
+        System.Threading.EventWaitHandle exitEvent;
+        System.Threading.RegisteredWaitHandle exitWait;
 
         readonly Dictionary<string, ChannelStrip> strips = new Dictionary<string, ChannelStrip>();
         readonly List<ChannelStrip> order = new List<ChannelStrip>();
@@ -131,6 +143,7 @@ namespace BetterMixer
             body.TabIndex = 1;
             Controls.Add(body);
             Controls.Add(topBar);
+            SetUpTray();
 
             ApplySizes();
             ApplyColors();
@@ -155,6 +168,10 @@ namespace BetterMixer
         internal List<ChannelStrip> Strips { get { return new List<ChannelStrip>(order); } }
         internal Panel Viewport { get { return viewport; } }
         internal HScrollBar ScrollBar { get { return hbar; } }
+        internal NotifyIcon Tray { get { return tray; } }
+        internal ContextMenuStrip TrayMenu { get { return trayMenu; } }
+        internal bool Polling { get { return timer.Enabled; } }
+        internal int Ticks { get { return tick; } }
 
         internal ChannelStrip StripFor(string key)
         {
@@ -214,6 +231,8 @@ namespace BetterMixer
             deviceBox.ForeColor = theme.Text;
             deviceStrip.SetTheme(theme);
             foreach (ChannelStrip s in order) s.SetTheme(theme);
+            trayMenu.Renderer = theme.MenuRenderer();
+            foreach (ToolStripItem i in trayMenu.Items) i.ForeColor = theme.Text;
             if (IsHandleCreated) theme.ApplyTitleBar(Handle);
             theme.ApplyControl(deviceBox, "DarkMode_CFD");
             theme.ApplyControl(hbar, "DarkMode_Explorer");
@@ -314,6 +333,7 @@ namespace BetterMixer
             }
             KeepOnScreen();
             timer.Start();
+            ListenForExitRequest();
         }
 
         // Wide enough for every channel, up to 90% of the screen.
@@ -402,6 +422,9 @@ namespace BetterMixer
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             timer.Stop();
+            if (exitWait != null) exitWait.Unregister(null);
+            if (exitEvent != null) exitEvent.Dispose();
+            tray.Dispose();   // takes the icon off the taskbar now, not when the pointer next passes it
             Application.RemoveMessageFilter(this);
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             mixer.Dispose();
@@ -415,6 +438,8 @@ namespace BetterMixer
             {
                 timer.Dispose();
                 tips.Dispose();
+                tray.Dispose();
+                trayMenu.Dispose();
                 icons.Dispose();   // after the strips that draw these bitmaps
             }
         }
@@ -425,11 +450,99 @@ namespace BetterMixer
             if (e.KeyCode == Keys.Escape && e.Modifiers == Keys.None && !deviceBox.DroppedDown)
             {
                 e.Handled = true;
-                Close();
+                CloseToTray();
             }
         }
 
-        // ---- another copy asked to show this window ----
+        // ---- tray icon ----
+        // The X button, Alt+F4 and Esc hide the window and keep the program in the tray. Exit in
+        // the tray menu ends it. WM_CLOSE from elsewhere (Task Manager, Windows shutting down)
+        // still ends it.
+
+        void SetUpTray()
+        {
+            ToolStripMenuItem open = new ToolStripMenuItem("Open Volume Mixer", null, delegate { ShowMixer(); });
+            open.Font = new Font(trayMenu.Font, FontStyle.Bold);
+            trayMenu.Items.Add(open);
+            trayMenu.Items.Add(new ToolStripMenuItem("Exit", null, delegate { Close(); }));
+            trayMenu.ShowImageMargin = false;
+            tray.ContextMenuStrip = trayMenu;
+            tray.Text = "Volume Mixer";
+            int size = SystemInformation.SmallIconSize.Width;
+            tray.Icon = IconCache.LoadIcon(Path.Combine(Environment.SystemDirectory, "SndVol.exe"), 0, size) ?? SystemIcons.Application;
+            // Clicking the tray icon makes the taskbar the foreground window before the click
+            // arrives, so "was the mixer in front" is judged by how recently it lost the foreground.
+            tray.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                inFrontAtTrayClick = Visible && WindowState != FormWindowState.Minimized &&
+                    (ActiveForm == this || unchecked(Environment.TickCount - deactivatedAt) < 500);
+            };
+            tray.MouseClick += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) TrayClicked(inFrontAtTrayClick);
+            };
+            ShowTrayIcon();
+        }
+
+        // Tests never put an icon on the user's taskbar. With no taskbar (Explorer not running, or
+        // a desktop that has none) there is nothing to show it in; TaskbarCreated tries again.
+        void ShowTrayIcon()
+        {
+            tray.Visible = !TestMode && TaskbarPresent();
+        }
+
+        static bool TaskbarPresent() { return FindWindowW("Shell_TrayWnd", null) != IntPtr.Zero; }
+
+        // A left click opens the mixer, or hides it when it was already in front.
+        internal void TrayClicked(bool mixerWasInFront)
+        {
+            if (mixerWasInFront) CloseToTray();
+            else ShowMixer();
+        }
+
+        // With no taskbar to keep the icon in, closing really closes.
+        internal void CloseToTray()
+        {
+            if (!TaskbarPresent())
+            {
+                Close();
+                return;
+            }
+            SavePlacement();
+            timer.Stop();
+            Hide();
+            deviceStrip.ClearPeak();
+            foreach (ChannelStrip s in order) s.ClearPeak();
+        }
+
+        protected override void OnDeactivate(EventArgs e)
+        {
+            base.OnDeactivate(e);
+            deactivatedAt = Environment.TickCount;
+        }
+
+        // ---- requests from other copies, the install scripts and Explorer ----
+
+        // install.ps1 and uninstall.ps1 set this event to make the copy with that process id exit.
+        // Unlike a window message it also reaches a copy on another desktop (the tests run one there).
+        public static string ExitEventName(int pid)
+        {
+            return @"Local\BetterVolumeMixer.Exit." + pid.ToString(CultureInfo.InvariantCulture);
+        }
+
+        void ListenForExitRequest()
+        {
+            try
+            {
+                exitEvent = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, ExitEventName(ProcessId));
+                exitWait = System.Threading.ThreadPool.RegisterWaitForSingleObject(exitEvent, delegate
+                {
+                    try { BeginInvoke((MethodInvoker)Close); } catch (InvalidOperationException) { }   // already closing
+                }, null, System.Threading.Timeout.Infinite, true);
+            }
+            catch (Exception ex) { Log.Write(ex); }
+        }
 
         protected override void WndProc(ref Message m)
         {
@@ -438,15 +551,28 @@ namespace BetterMixer
                 BringUp();
                 return;
             }
+            if (m.Msg == WM_SYSCOMMAND && (m.WParam.ToInt64() & 0xFFF0) == SC_CLOSE)
+            {
+                CloseToTray();
+                return;
+            }
+            if (m.Msg == TaskbarCreated && TaskbarCreated != 0) ShowTrayIcon();
             base.WndProc(ref m);
         }
 
         void BringUp()
         {
             ShowRequests++;
+            ShowMixer();
+        }
+
+        // Shows the window with the app list as it is now, and starts polling again.
+        void ShowMixer()
+        {
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             if (!Visible) Show();
             try { PollNow(); } catch (Exception ex) { Log.Write(ex); }
+            timer.Start();
             if (TestMode) return;
             Activate();
             SetForegroundWindow(Handle);

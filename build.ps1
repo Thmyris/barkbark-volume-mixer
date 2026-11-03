@@ -13,6 +13,19 @@ $app = @('CoreAudio.cs', 'AppInfo.cs', 'Mixer.cs', 'Theme.cs', 'ChannelStrip.cs'
     ForEach-Object { Join-Path $root "src\$_" }
 $refs = @('/r:System.Drawing.dll', '/r:System.Windows.Forms.dll')
 
+# A running copy (it stays in the tray) keeps its exe locked, but a locked file can still be
+# renamed. Move it aside so the new build can be written; the running copy keeps its old file.
+# Old builds are deleted once nothing runs them.
+Get-ChildItem $bin -Filter 'BetterVolumeMixer.old-*.exe' | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
+$main = Join-Path $bin 'BetterVolumeMixer.exe'
+if (Test-Path $main) {
+    try { [IO.File]::Open($main, 'Open', 'ReadWrite', 'None').Dispose() }
+    catch {
+        Move-Item $main (Join-Path $bin ('BetterVolumeMixer.old-{0}.exe' -f (Get-Date -Format 'yyyyMMdd-HHmmss')))
+        'NOTE A running Better Volume Mixer still uses the previous build. Exit it (tray icon > Exit) and start bin\BetterVolumeMixer.exe again.'
+    }
+}
+
 & $csc /nologo /optimize+ /target:winexe /platform:anycpu $refs "/out:$bin\BetterVolumeMixer.exe" $app (Join-Path $root 'src\Program.cs')
 if ($LASTEXITCODE -ne 0) { throw "csc failed building BetterVolumeMixer.exe" }
 

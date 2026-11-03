@@ -25,7 +25,8 @@ static class MixerTests
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     const int WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_MOUSEWHEEL = 0x20A, WM_KEYDOWN = 0x100;
-    const int MK_LBUTTON = 1, VK_UP = 0x26, VK_NEXT = 0x22, VK_M = 0x4D;
+    const int WM_SYSCOMMAND = 0x112, SC_CLOSE = 0xF060;
+    const int MK_LBUTTON = 1, VK_UP = 0x26, VK_NEXT = 0x22, VK_M = 0x4D, VK_ESCAPE = 0x1B;
 
     // Budgets. Reaction: from a change to the result being visible (UI -> audio, audio -> UI).
     const int ReactionBudgetMs = 100;
@@ -40,6 +41,7 @@ static class MixerTests
     static double ctorMs = -1, shownMs = -1, firstPaintMs = -1;
     static readonly List<string> probeTags = new List<string>();
     static readonly Dictionary<string, int> probePids = new Dictionary<string, int>();
+    static volatile bool exitClicked, closedByExit;
 
     [STAThread]
     static int Main(string[] args)
@@ -69,6 +71,8 @@ static class MixerTests
             worker.Start();
         };
         Application.Run(form);
+        Check("tray", "Exit in the tray menu ends the program", closedByExit, exitClicked ? "" : "never clicked");
+        Line(string.Format("SUMMARY failures={0}", failures));
         File.WriteAllText(Path.Combine(outDir, "results.txt"), report.ToString());
         return failures;
     }
@@ -96,6 +100,7 @@ static class MixerTests
             Step("scrolling", TestScrolling);
             Step("latency", TestLatency);
             Step("snapshot", TestSnapshot);
+            Step("tray", TestTray);
             Step("leak", TestLeak);
         }
         catch (Exception ex) { Fail("harness", ex.ToString()); }
@@ -120,8 +125,11 @@ static class MixerTests
                 QuietWindows.RefusedActivations + " activations refused)",
                 QuietWindows.ForegroundHits == 0 && !QuietWindows.ForegroundIsSelf(),
                 string.Join("; ", QuietWindows.ForegroundLog.ToArray()));
-            Line(string.Format("SUMMARY failures={0}", failures));
-            try { form.Invoke((MethodInvoker)delegate { form.Close(); }); } catch { }
+            // Ends the run the way a user ends the program; Main checks it worked.
+            try { form.Invoke((MethodInvoker)delegate { exitClicked = true; MenuItem("Exit").PerformClick(); }); } catch { }
+            long ms;
+            closedByExit = WaitUntil(delegate { return form.IsDisposed; }, 3000, out ms);
+            if (!closedByExit) try { form.Invoke((MethodInvoker)delegate { form.Close(); }); } catch { }
         }
     }
 
@@ -518,6 +526,66 @@ static class MixerTests
     }
 
     static bool ShowMessageValid() { return MixerForm.ShowMessage >= 0xC000; }
+
+    // The tray icon itself is never shown in tests (it would appear on the user's taskbar), so
+    // its clicks are made by calling what they call.
+    static void TestTray()
+    {
+        IntPtr h = Ui(delegate { return form.Handle; });
+        string setup = Ui(delegate
+        {
+            List<string> items = new List<string>();
+            foreach (ToolStripItem i in form.TrayMenu.Items) items.Add(i.Text);
+            return form.Tray.Text + " | " + string.Join(", ", items.ToArray()) + " | icon " +
+                (form.Tray.Icon != null ? form.Tray.Icon.Width + "px" : "none") + " | on the taskbar " + form.Tray.Visible;
+        });
+        string want = "Volume Mixer | Open Volume Mixer, Exit | icon " + SystemInformation.SmallIconSize.Width + "px | on the taskbar False";
+        Check("tray", "tray icon and its menu are ready (the test's own icon stays off your taskbar)", setup == want, setup);
+
+        long ms;
+        PostMessage(h, WM_SYSCOMMAND, new IntPtr(SC_CLOSE), IntPtr.Zero);
+        bool hidden = WaitUntil(delegate { return !Ui(delegate { return form.Visible; }); }, 1000, out ms);
+        string state = Ui(delegate { return form.IsDisposed + " " + form.Polling; });
+        Check("tray", "the X button hides the window to the tray, and polling stops", hidden && state == "False False", ms + " ms, disposed/polling " + state);
+
+        int t0 = Ui(delegate { return form.Ticks; });
+        Thread.Sleep(300);
+        int t1 = Ui(delegate { return form.Ticks; });
+        Check("tray", "no polling at all while hidden", t1 == t0, (t1 - t0) + " ticks in 300 ms");
+
+        int p = StartProbe("T", "BVM Tray Probe", Guid.Empty);
+        bool absent = StripOf(p) == null;
+        Stopwatch sw = Stopwatch.StartNew();
+        Ui(delegate { form.TrayClicked(false); return 0; });
+        long openMs = sw.ElapsedMilliseconds;
+        string shown = Ui(delegate { return form.Visible + " " + form.Polling + " " + (StripOf(p) != null); });
+        Check("tray", "clicking the tray icon opens it, already showing an app that started while it was hidden (within " + ReactionBudgetMs + " ms)",
+            absent && shown == "True True True" && openMs <= ReactionBudgetMs, "absent while hidden " + absent + ", visible/polling/channel " + shown + ", " + openMs + " ms");
+        StopProbe("T");
+
+        Ui(delegate { form.TrayClicked(true); return 0; });
+        bool hid = !Ui(delegate { return form.Visible; });
+        PostMessage(h, MixerForm.ShowMessage, IntPtr.Zero, IntPtr.Zero);
+        bool back = WaitUntil(delegate { return Ui(delegate { return form.Visible && form.Polling; }); }, 1000, out ms);
+        Check("tray", "clicking it while the mixer is in front hides it; starting the program again brings it back", hid && back, ms + " ms");
+
+        PostMessage(h, WM_KEYDOWN, new IntPtr(VK_ESCAPE), IntPtr.Zero);
+        bool escHid = WaitUntil(delegate { return !Ui(delegate { return form.Visible; }); }, 1000, out ms);
+        Ui(delegate { MenuItem("Open Volume Mixer").PerformClick(); return 0; });
+        bool reopened = Ui(delegate { return form.Visible && form.Polling; });
+        Check("tray", "Esc hides it too, and Open Volume Mixer in the tray menu brings it back", escHid && reopened, ms + " ms");
+
+        EventWaitHandle request;
+        bool listening = EventWaitHandle.TryOpenExisting(MixerForm.ExitEventName(Process.GetCurrentProcess().Id), out request);
+        if (listening) request.Dispose();
+        Check("tray", "it listens for the exit request the install scripts send", listening, MixerForm.ExitEventName(Process.GetCurrentProcess().Id));
+    }
+
+    static ToolStripItem MenuItem(string text)
+    {
+        foreach (ToolStripItem i in form.TrayMenu.Items) if (i.Text == text) return i;
+        throw new Exception("no tray menu item '" + text + "'");
+    }
 
     static void TestScrolling()
     {

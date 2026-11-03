@@ -25,9 +25,31 @@ you disagree.
    its own value. **I did not run it**: it needs admin and changes system settings. Run it
    yourself when you are happy (see the README).
 
-3. **No tray icon, no background process.** Closing the window ends the program. The taskbar
-   speaker icon and its flyout belong to Explorer and stay as they are. Its "Open Volume mixer"
-   item opens this mixer once installed.
+3. **Tray icon** (added at your request on 2026-11-03; this replaced "no tray icon"). The program
+   stays running with its own icon in the notification area (the SndVol icon), next to the Windows
+   speaker icon, which belongs to Explorer and is unchanged. Choices I made:
+   - X, Alt+F4 and Esc hide the window to the tray. "Exit" in the icon's right-click menu ends the
+     program. WM_CLOSE from elsewhere (Task Manager's End task, Windows shutting down) still ends it.
+   - While hidden it does no work: polling stops, and it picks up the current state the moment it
+     opens again (tested: an app that started while it was hidden is there on open).
+   - Left click opens it, or hides it when it is already in front. The click makes the taskbar the
+     foreground window first, so "in front" means "lost the foreground less than 0.5 s before the
+     click".
+   - Right-click menu: "Open Volume Mixer" (bold, the default) and "Exit", in the dark or light
+     theme.
+   - The icon appears from the first time the program runs; it does not start with Windows.
+   - With no taskbar (Explorer not running), X really closes, since there is nothing to hide in.
+     If Explorer restarts, the icon comes back.
+   - The single-copy lock is now per desktop. With your copy always running, a single lock would
+     stop the tests' copy from ever starting on its hidden desktop. A copy on another desktop could
+     not show its window on yours anyway.
+   - `install.ps1` and `uninstall.ps1` ask the installed copy to exit through a named event
+     (`Local\BetterVolumeMixer.Exit.<pid>`) and end it only after 3 s. Closing its window (the old
+     way) no longer works, since a hidden window cannot be closed that way. I used an event rather
+     than a window message because the tests found that a broadcast does not reach a copy on
+     another desktop.
+   - `build.ps1` renames a locked `bin\BetterVolumeMixer.exe` (a copy you are running) to
+     `BetterVolumeMixer.old-<time>.exe` instead of failing or closing your copy.
 
 ## Technology
 
@@ -85,7 +107,7 @@ you disagree.
 15. **Window.** On opening, it is wide enough for every app (up to 90% of the screen). While open
     it grows when apps appear, until you resize it yourself. Position and height are remembered
     in `%LOCALAPPDATA%\BetterVolumeMixer\window.txt`. Only one copy runs; starting it again
-    brings the window forward.
+    brings the window forward (also out of the tray).
 
 16. **Looks.** It follows the Windows dark/light app mode and your accent colour, with a dark
     title bar, device list and scroll bar in dark mode.
@@ -120,10 +142,14 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - changes made by other programs showing up (about 40 ms);
 - device level, mute and the locked case, and device switching;
 - the scroll row;
+- the tray: X and Esc hide, no polling while hidden, opening from the icon, the menu and a second
+  start, and Exit;
 - per-tick latency and the leak check;
 - the real exe started with SndVol's arguments (window in about 140 ms, correct size at 125%,
-  second start hands over, clean close);
-- `install.ps1` / `uninstall.ps1` against scratch registry keys.
+  second start hands over, X exits when there is no taskbar, exits on the install scripts'
+  request);
+- `install.ps1` / `uninstall.ps1` against scratch registry keys, including making a running copy
+  exit cleanly.
 
 Not verified:
 
@@ -132,6 +158,9 @@ Not verified:
 - **Meters with real sound.** The tests are silent by design. Reading the meters and drawing them
   are tested separately.
 - **The light theme's look**, and Windows 11.
+- **The tray icon on your real taskbar.** The tests never put one there. They call what a click
+  calls instead, so the icon itself, its tooltip, the right-click menu's look, and the
+  "hide when in front" timing of a real click are untested.
 - If you use the registry tweak that brings back the Windows 7 tray flyout (`EnableMtcUvc=0`),
   clicking the speaker runs `SndVol.exe -f`. After installing, that opens this full mixer instead
   of the small flyout.
@@ -145,3 +174,6 @@ Not verified:
   verified.
 - Windows remembers a level per exe; for `MixerProbe.exe` it is left at 100%.
 - A scratch key `HKCU\Software\BetterVolumeMixerTest` was created and deleted by the install test.
+- The real exe the tests run saves its window position under `tests\out` (the
+  `BETTERVOLUMEMIXER_DATA` variable, set only for the test processes), so your `window.txt` is
+  never touched.

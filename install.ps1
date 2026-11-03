@@ -21,6 +21,20 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Asks running copies of $exe to exit through the event each copy listens on (its window may be
+# hidden in the tray, so it cannot just be closed), and ends any still running after 3 seconds.
+function Stop-Mixer($exe) {
+    foreach ($p in @(Get-Process BetterVolumeMixer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) {
+        $request = $null
+        if ([Threading.EventWaitHandle]::TryOpenExisting("Local\BetterVolumeMixer.Exit.$($p.Id)", [ref]$request)) {
+            $request.Set() | Out-Null
+            $request.Dispose()
+        }
+        if (-not $p.WaitForExit(3000)) { $p.Kill(); $p.WaitForExit() }
+    }
+}
+
 $testRun = $PSBoundParameters.ContainsKey('IfeoRoots')
 if (-not $testRun) {
     $me = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -42,12 +56,9 @@ foreach ($root in $IfeoRoots) {
     }
 }
 
-# A running copy keeps the exe file open: ask it to close (it saves its window position), then copy.
+# A running copy keeps the exe file open: ask it to exit (it saves its window position), then copy.
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
-foreach ($p in @(Get-Process BetterVolumeMixer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) {
-    $p.CloseMainWindow() | Out-Null
-    if (-not $p.WaitForExit(3000)) { $p.Kill(); $p.WaitForExit() }
-}
+Stop-Mixer $exe
 Copy-Item (Join-Path $PSScriptRoot 'bin\BetterVolumeMixer.exe') $exe -Force
 
 foreach ($root in $IfeoRoots) {

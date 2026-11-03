@@ -126,5 +126,28 @@ namespace BetterMixer
         {
             if (c.IsHandleCreated) SetWindowTheme(c.Handle, Dark ? darkTheme : "Explorer", null);
         }
+
+        // Draws menus (the tray icon's) in these colors.
+        public ToolStripRenderer MenuRenderer()
+        {
+            ToolStripProfessionalRenderer r = new ToolStripProfessionalRenderer(new MenuColors(this));
+            r.RoundedEdges = false;
+            return r;
+        }
+
+        sealed class MenuColors : ProfessionalColorTable
+        {
+            readonly Theme t;
+            public MenuColors(Theme t) { this.t = t; UseSystemColors = false; }
+            public override Color ToolStripDropDownBackground { get { return t.Back; } }
+            public override Color ImageMarginGradientBegin { get { return t.Back; } }
+            public override Color ImageMarginGradientMiddle { get { return t.Back; } }
+            public override Color ImageMarginGradientEnd { get { return t.Back; } }
+            public override Color MenuBorder { get { return t.Separator; } }
+            public override Color MenuItemBorder { get { return t.Hover; } }
+            public override Color MenuItemSelected { get { return t.Hover; } }
+            public override Color SeparatorDark { get { return t.Separator; } }
+            public override Color SeparatorLight { get { return t.Separator; } }
+        }
     }
 }

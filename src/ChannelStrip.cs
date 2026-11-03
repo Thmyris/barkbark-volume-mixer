@@ -111,6 +111,14 @@ namespace BetterMixer
             Invalidate(MeterRect());
         }
 
+        // Empties the meter at once, so a reopened window does not show an old level falling.
+        public void ClearPeak()
+        {
+            if (shownPeak == 0f) return;
+            shownPeak = 0f;
+            Invalidate(MeterRect());
+        }
+
         // The same path as a mouse or key change: updates the slider and raises VolumeEdited.
         public void UserSetPercent(int pct)
         {
