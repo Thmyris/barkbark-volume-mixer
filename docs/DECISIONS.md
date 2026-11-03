@@ -187,6 +187,11 @@ you disagree.
       it sets every member.
     - Your other controller, `claude-chime` ("Claude"), was already one channel per device; nothing
       changed for it.
+    - **An `.ico` file a session names is drawn from its largest frame**, scaled down (at your
+      request, 2026-11-03). WhatsApp's icon looked cut off because the watcher's
+      `slider-icon.ico` had every small frame cropped; only its 256 px frame was right. .NET's
+      `Icon` class skips frames stored as PNG, so the mixer reads the frame list itself. Exe and
+      dll icons are unchanged (their small frames are used as before).
     - **Discord's two channels are named by what they play** (at your request, 2026-11-03: not
       merged, named as they are): "Discord (sounds)" and "Discord (voice)". They are two helper
       processes of the main `Discord.exe`, which has no session itself, so they are not merged.

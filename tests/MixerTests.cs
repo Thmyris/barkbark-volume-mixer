@@ -227,6 +227,12 @@ static class MixerTests
             Check("helpers", "device icon loads from its resource id",
                 Hash(ic.Get(@"%windir%\system32\mmres.dll,-3010", 32)) != generic, "");
             Check("helpers", "exe icon loads", Hash(ic.Get("exe:" + Path.Combine(Environment.SystemDirectory, "notepad.exe"), 32)) != generic, "");
+            string ico = Path.Combine(outDir, "frames.ico");
+            WriteTestIco(ico);
+            Color mid;
+            using (Bitmap fromIco = (Bitmap)ic.Get(ico, 32).Clone()) mid = fromIco.GetPixel(16, 16);
+            Check("helpers", "an .ico file an app names is drawn from its largest frame (a PNG frame), not a wrong small one",
+                mid.G > 200 && mid.R < 60, "middle pixel " + mid);
             string store = Ui(delegate
             {
                 foreach (AppGroup g in form.Mixer.Groups)
@@ -1319,6 +1325,35 @@ static class MixerTests
     }
 
     static string F(double v) { return v.ToString("0.0", CultureInfo.InvariantCulture); }
+
+    // An .ico with a 32 px BMP frame in solid red (a wrong small frame) and a 256 px PNG frame in
+    // solid green (the right picture).
+    static void WriteTestIco(string path)
+    {
+        byte[] png;
+        using (Bitmap g = new Bitmap(256, 256))
+        using (MemoryStream ms = new MemoryStream())
+        {
+            using (Graphics gr = Graphics.FromImage(g)) gr.Clear(Color.FromArgb(255, 0, 230, 0));
+            g.Save(ms, ImageFormat.Png);
+            png = ms.ToArray();
+        }
+        const int w = 32;
+        int dibLen = 40 + w * w * 4 + w * 4;   // header, 32 bpp pixels, 1 bpp mask (rows padded to 4 bytes)
+        using (BinaryWriter o = new BinaryWriter(File.Create(path)))
+        {
+            o.Write((short)0); o.Write((short)1); o.Write((short)2);
+            o.Write((byte)w); o.Write((byte)w); o.Write((byte)0); o.Write((byte)0); o.Write((short)1); o.Write((short)32);
+            o.Write(dibLen); o.Write(6 + 32);
+            o.Write((byte)0); o.Write((byte)0); o.Write((byte)0); o.Write((byte)0); o.Write((short)1); o.Write((short)32);
+            o.Write(png.Length); o.Write(6 + 32 + dibLen);
+            o.Write(40); o.Write(w); o.Write(w * 2); o.Write((short)1); o.Write((short)32);
+            o.Write(0); o.Write(w * w * 4); o.Write(0); o.Write(0); o.Write(0); o.Write(0);
+            for (int i = 0; i < w * w; i++) { o.Write((byte)0); o.Write((byte)0); o.Write((byte)230); o.Write((byte)255); }   // BGRA red
+            o.Write(new byte[w * 4]);
+            o.Write(png);
+        }
+    }
 
     static void Step(string name, Action test)
     {

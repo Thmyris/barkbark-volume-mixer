@@ -387,6 +387,7 @@ namespace BetterMixer
             }
             file = Environment.ExpandEnvironmentVariables(file.Trim().Trim('"'));
             if (file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return FromPng(file, size);
+            if (file.EndsWith(".ico", StringComparison.OrdinalIgnoreCase)) return FromIco(file, size);
             return Extract(file, index, size);
         }
 
@@ -425,6 +426,34 @@ namespace BetterMixer
                     return Fit(raw, size);
             }
             finally { DestroyIcon(icons[0]); }
+        }
+
+        // An .ico file an app names (not an exe's or dll's icon): drawn from its largest frame,
+        // scaled down. Tools that build .ico files sometimes get the small frames wrong (the
+        // WhatsApp watcher's were cropped); the largest one is the picture as made.
+        // .NET's Icon class passes over frames stored as PNG (the usual 256 px one), so the frame
+        // list is read here: a PNG frame is decoded as such, a BMP frame through Icon at its size.
+        static Bitmap FromIco(string file, int size)
+        {
+            if (!File.Exists(file)) return null;
+            byte[] b = File.ReadAllBytes(file);
+            if (b.Length < 6 || BitConverter.ToUInt16(b, 2) != 1) return null;
+            int count = BitConverter.ToUInt16(b, 4), best = -1, bestW = 0;
+            for (int i = 0; i < count && 6 + 16 * (i + 1) <= b.Length; i++)
+            {
+                int w = b[6 + 16 * i] == 0 ? 256 : b[6 + 16 * i];
+                if (w > bestW) { bestW = w; best = i; }
+            }
+            if (best < 0) return null;
+            int len = BitConverter.ToInt32(b, 6 + 16 * best + 8), off = BitConverter.ToInt32(b, 6 + 16 * best + 12);
+            if (off < 0 || len <= 0 || off + len > b.Length) return null;
+            if (len > 8 && b[off] == 0x89 && b[off + 1] == (byte)'P' && b[off + 2] == (byte)'N' && b[off + 3] == (byte)'G')
+                using (MemoryStream ms = new MemoryStream(b, off, len))
+                using (Bitmap raw = new Bitmap(ms))
+                    return Fit(raw, size);
+            using (Icon ic = new Icon(file, bestW, bestW))
+            using (Bitmap raw = ic.ToBitmap())
+                return Fit(raw, size);
         }
 
         static Bitmap FromPng(string file, int size)
