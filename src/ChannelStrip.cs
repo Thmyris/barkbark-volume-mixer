@@ -245,6 +245,13 @@ namespace BetterMixer
             return rows ? new Point(PosForPercent(pct), TrackAcross) : new Point(TrackAcross, PosForPercent(pct));
         }
 
+        // Where the name is drawn, for the box that edits it.
+        public Rectangle TitleBounds { get { return TitleRect(); } }
+
+        // The name is being edited in a box over it, so it is not drawn.
+        public bool Editing { get { return editing; } set { if (value == editing) return; editing = value; Invalidate(); } }
+        bool editing;
+
         public Point MuteButtonCenter() { Rectangle r = MuteRect(); return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
 
         bool OnSlider(Point p)
@@ -281,7 +288,7 @@ namespace BetterMixer
                 flags |= TextFormatFlags.HorizontalCenter | TextFormatFlags.Top;
                 flags |= WordsFit(tr.Width) ? TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl : TextFormatFlags.SingleLine;
             }
-            TextRenderer.DrawText(g, title, Font, tr, Enabled ? theme.Text : theme.SubText, flags);
+            if (!Editing) TextRenderer.DrawText(g, title, Font, tr, Enabled ? theme.Text : theme.SubText, flags);
 
             if (!Enabled) return;
 

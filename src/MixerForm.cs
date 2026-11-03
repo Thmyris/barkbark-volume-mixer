@@ -502,7 +502,7 @@ namespace BetterMixer
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (e.KeyCode == Keys.Escape && e.Modifiers == Keys.None)
+            if (e.KeyCode == Keys.Escape && e.Modifiers == Keys.None && renameBox == null)   // while renaming, Esc cancels that
             {
                 e.Handled = true;
                 CloseToTray();
@@ -857,7 +857,9 @@ namespace BetterMixer
                     strips[g.Key] = s;
                 }
                 s.SetTitle(g.Name);
-                if (g.IsSystem && s.ContextMenuStrip == null) s.ContextMenuStrip = NewMenu(new ToolStripMenuItem("Windows sounds", null, delegate { OpenControlPanel("mmsys.cpl,,sounds"); }));
+                if (s.ContextMenuStrip == null) s.ContextMenuStrip = ChannelMenu(s, g.IsSystem);
+                ToolStripItem reset = s.ContextMenuStrip.Items["original"];
+                if (reset != null) reset.Enabled = g.Name != g.Original;
                 s.SetIcon(icons.Get(g.IconSource, iconSize));
                 SetTip(s, g.Detail);
                 next.Add(s);
@@ -885,6 +887,85 @@ namespace BetterMixer
             for (int i = 0; i < order.Count; i++) order[i].TabIndex = i;
             LayoutStrips();
             Refit();
+        }
+
+        // An app channel's menu: Rename, Use original name, and for System Sounds the Sounds tab.
+        ContextMenuStrip ChannelMenu(ChannelStrip s, bool system)
+        {
+            List<ToolStripItem> items = new List<ToolStripItem>();
+            items.Add(new ToolStripMenuItem("Rename", null, delegate { BeginRename(s); }));
+            ToolStripMenuItem original = new ToolStripMenuItem("Use original name", null, delegate { RenameChannel(s, null); });
+            original.Name = "original";
+            items.Add(original);
+            if (system)
+            {
+                items.Add(new ToolStripSeparator());
+                items.Add(new ToolStripMenuItem("Windows sounds", null, delegate { OpenControlPanel("mmsys.cpl,,sounds"); }));
+            }
+            return NewMenu(items.ToArray());
+        }
+
+        // ---- renaming a channel ----
+        // A box over the channel's name: Enter (or clicking elsewhere) keeps the new name, Esc
+        // cancels, an empty name goes back to the original. Names are kept in settings.txt
+        // (Mixer.NameKey), so they last across restarts and app updates.
+
+        TextBox renameBox;
+        ChannelStrip renaming;
+
+        internal void BeginRename(ChannelStrip s)
+        {
+            AppGroup g = GroupFor(s);
+            if (g == null) return;
+            EndRename(false);
+            renaming = s;
+            renameBox = new TextBox();
+            renameBox.BorderStyle = BorderStyle.FixedSingle;
+            renameBox.BackColor = theme.Hover;
+            renameBox.ForeColor = theme.Text;
+            renameBox.Font = s.Font;
+            renameBox.Text = g.Name;
+            Rectangle t = s.TitleBounds;
+            int h = renameBox.PreferredHeight;
+            renameBox.SetBounds(t.X, s.Rows ? t.Y + (t.Height - h) / 2 : t.Y, t.Width, h);
+            renameBox.KeyDown += delegate(object o, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; EndRename(true); }
+                else if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; EndRename(false); }
+            };
+            renameBox.LostFocus += delegate { EndRename(true); };
+            s.Controls.Add(renameBox);
+            s.Editing = true;
+            renameBox.SelectAll();
+            renameBox.Focus();
+        }
+
+        internal TextBox RenameBox { get { return renameBox; } }
+
+        // keep: save the box's text as the name.
+        internal void EndRename(bool keep)
+        {
+            TextBox box = renameBox;
+            ChannelStrip s = renaming;
+            if (box == null) return;
+            renameBox = null;
+            renaming = null;
+            string text = box.Text.Trim();
+            if (s != null) { s.Controls.Remove(box); s.Editing = false; }
+            box.Dispose();
+            if (keep && s != null) RenameChannel(s, text);
+            if (s != null && !s.IsDisposed) s.Focus();
+        }
+
+        // name: the new name; null or empty goes back to the original one.
+        internal void RenameChannel(ChannelStrip s, string name)
+        {
+            AppGroup g = GroupFor(s);
+            if (g == null) return;
+            string key = Mixer.NameKey(g);
+            if (string.IsNullOrEmpty(name) || name == g.Original) Settings.Remove(key);
+            else Settings.Set(key, name.Replace("\r", " ").Replace("\n", " "));
+            try { PollNow(); } catch (Exception ex) { Log.Write(ex); }
         }
 
         ChannelStrip NewStrip(string key)

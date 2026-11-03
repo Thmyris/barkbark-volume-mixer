@@ -211,6 +211,15 @@ you disagree.
       it sets every member.
     - Your other controller, `claude-chime` ("Claude"), was already one channel per device; nothing
       changed for it.
+    - **Renaming** (at your request, 2026-11-03): every app channel's right-click menu has
+      "Rename", which opens a box over the name (Enter keeps it, Esc cancels, clicking elsewhere
+      keeps it), and "Use original name". An empty name also goes back to the original. The
+      tooltip of a renamed channel says what it was called.
+      - A name is kept in `settings.txt` under the app's own name and what its process plays:
+        `name.Discord|sounds=...`. Neither changes when an app updates or moves folder, so the
+        name lasts. Discord's sounds and voice channels are renamed separately. Two copies of one
+        app (two mpv windows) share a name and are numbered after it.
+      - Same-named apps without a known role (two mpv windows) cannot be told apart this way.
     - **An `.ico` file a session names is drawn from its largest frame**, scaled down (at your
       request, 2026-11-03). WhatsApp's icon looked cut off because the watcher's
       `slider-icon.ico` had every small frame cropped; only its 256 px frame was right. .NET's

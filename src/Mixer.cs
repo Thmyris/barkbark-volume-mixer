@@ -163,6 +163,8 @@ namespace BetterMixer
         public readonly string Key;
         public readonly List<Session> Sessions = new List<Session>();
         public string Name = "";
+        public string BaseName = "";     // the app's own name, before roles, renaming and numbering
+        public string Original = "";     // the name the mixer would show; differs from Name when renamed
         public string Detail = "";       // tooltip text
         public string IconSource = "";   // for IconCache
         public bool IsSystem;
@@ -524,7 +526,9 @@ namespace BetterMixer
 
             foreach (AppGroup g in result) Describe(g);
             MergeHelpers(result);
+            foreach (AppGroup g in result) g.BaseName = g.Name;
             NameRoles(result);
+            foreach (AppGroup g in result) ApplyCustomName(g);
 
             Dictionary<string, int> nameCount = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
             foreach (AppGroup g in result)
@@ -593,6 +597,41 @@ namespace BetterMixer
                     if (s.Proc != null && (role = s.Proc.Role()).Length > 0) break;
                 if (role.Length > 0) g.Name = g.Name + " (" + role + ")";
             }
+        }
+
+        // ---- names the user gave ----
+        // Kept in settings.txt as "name.<app name>|<role>=<name>": the app's own name (its exe's
+        // description, a Store package's name, or the name it gave its session) and what its process
+        // plays (ProcInfo.Role, "" for most apps). Neither depends on the app's folder or version,
+        // so a name survives updates. Two copies of one app (two mpv windows) share it, and are then
+        // numbered as before.
+
+        public static string NameKey(AppGroup g)
+        {
+            if (g.IsSystem) return "name.system-sounds";
+            return "name." + g.BaseName.Replace("=", "_") + "|" + RoleOf(g);
+        }
+
+        static string RoleOf(AppGroup g)
+        {
+            foreach (Session s in g.Sessions)
+                if (s.Proc != null)
+                {
+                    string role = s.Proc.Role();
+                    if (role.Length > 0) return role;
+                }
+            return "";
+        }
+
+        static void ApplyCustomName(AppGroup g)
+        {
+            g.Original = g.Name;
+            // Roles are only looked up for apps that have a name given (see ProcInfo.Role's cost).
+            if (!g.IsSystem && !Settings.HasPrefix("name." + g.BaseName.Replace("=", "_") + "|")) return;
+            string custom = Settings.Get(NameKey(g));
+            if (string.IsNullOrEmpty(custom)) return;
+            g.Name = custom;
+            g.Detail = custom + "\n(renamed from " + g.Original + ")\n" + g.Detail.Substring(g.Detail.IndexOf('\n') + 1);
         }
 
         static bool Related(AppGroup a, AppGroup b)

@@ -1,6 +1,8 @@
 // settings.txt in the data folder, one "key=value" per line:
 //   look=rows | look=columns     the window's look (missing means columns)
 //   gain.<device id>=0.50        the mixer's own volume for a device Windows cannot set (DeviceGains)
+//   hidden.devices=<id>;<id>     devices whose tiles are hidden
+//   name.<app>|<role>=<name>     a channel's name given by the user (Mixer.NameKey)
 // Read once, written whole on every change. Used from the window's thread only.
 using System;
 using System.Collections.Generic;
@@ -43,6 +45,11 @@ namespace BetterMixer
             string old = Get(key);
             if (old == value) return;
             All()[key] = value;
+            Save();
+        }
+
+        static void Save()
+        {
             try
             {
                 StringBuilder sb = new StringBuilder();
@@ -51,6 +58,19 @@ namespace BetterMixer
                 File.WriteAllText(FilePath, sb.ToString());
             }
             catch (Exception ex) { Log.Write(ex); }
+        }
+
+        public static bool HasPrefix(string prefix)
+        {
+            foreach (string k in All().Keys) if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        public static void Remove(string key)
+        {
+            if (Get(key) == null) return;
+            All().Remove(key);
+            Save();
         }
 
         public static bool LoadRows() { return Get("look") == "rows"; }

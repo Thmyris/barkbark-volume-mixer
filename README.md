@@ -29,6 +29,8 @@ without the stale sliders, the missing apps and the sliders that move when you t
 
 Mouse: click or drag a slider; the wheel moves the channel under the pointer by 2; Shift+wheel, or
 the wheel over empty space, scrolls the channels.
+Right-click an app's channel to rename it (kept across restarts and app updates) or go back to its
+original name.
 Right-click the device (its channel or its tile) for "Properties", which opens Windows' own
 Properties dialog where the device is renamed, and "Sound control panel"; right-click System Sounds
 for "Windows sounds". "Hide" takes a device's tile away (Windows keeps the device); "Show hidden

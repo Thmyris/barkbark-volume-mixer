@@ -121,6 +121,7 @@ static class MixerTests
             Step("sound", TestSound);
             Step("menus", TestMenus);
             Step("hide device", TestHideDevice);
+            Step("rename", TestRename);
             Step("snapshot", TestSnapshot);
             Step("tray", TestTray);
             Step("start with windows", TestStartWithWindows);
@@ -1257,15 +1258,65 @@ static class MixerTests
             string want = string.Join(" | ", new string[] { MixerForm.DevicePropertiesArgs(shown), MixerForm.DevicePropertiesArgs(other), "mmsys.cpl", "mmsys.cpl,,sounds" });
             Check("menus", "right-click menus open the device's Properties (on the channel and on each tile), the Sound control panel, and Windows sounds",
                 got == want, got);
-            bool appMenu = Ui(delegate
+            bool appMenus = Ui(delegate
             {
-                foreach (ChannelStrip s in form.Strips) if (s.Tag as string != Mixer.SystemKey && s.ContextMenuStrip != null) return true;
-                return false;
+                foreach (ChannelStrip s in form.Strips)
+                    if (s.ContextMenuStrip == null || MenuItemOf(s.ContextMenuStrip, "Rename") == null) return false;
+                return true;
             });
-            Check("menus", "app channels have no menu", !appMenu, "");
+            Check("menus", "every app channel has a menu with Rename", appMenus, "");
             File.WriteAllText(Path.Combine(outDir, "device-id.txt"), shown);   // for run_tests.ps1's real dialog check
         }
         finally { MixerForm.OpenControlPanel = real; }
+    }
+
+    // Renaming a channel from its menu: the box, Enter, Esc, the name kept for the app's next
+    // process, "Use original name", and a name kept per role.
+    static void TestRename()
+    {
+        int a = StartProbe("N", "BVM Rename Probe", Guid.Empty);
+        long ms;
+        WaitUntil(delegate { return StripOf(a) != null; }, 2000, out ms);
+        Ui(delegate { MenuItemOf(StripOf(a).ContextMenuStrip, "Rename").PerformClick(); return 0; });
+        string box = Ui(delegate { return form.RenameBox != null ? form.RenameBox.Text : "(no box)"; });
+        SaveSnapshot("snapshot-rename.png");
+        IntPtr h = Ui(delegate { form.RenameBox.Text = "My Probe"; return form.RenameBox.Handle; });
+        PostKey(h, 0x0D);   // Enter
+        bool renamed = WaitUntil(delegate { return Ui(delegate { return StripOf(a).Title; }) == "My Probe"; }, 1000, out ms);
+        string saved = Settings.Get("name.BVM Rename Probe|");
+        string original = Ui(delegate { return MenuItemOf(StripOf(a).ContextMenuStrip, "Use original name").Enabled + " " + (GroupOf(a).Detail.Contains("renamed from BVM Rename Probe")); });
+        Check("rename", "Rename opens a box with the name; Enter keeps the new one, and it is saved",
+            box == "BVM Rename Probe" && renamed && saved == "My Probe" && original == "True True", box + " -> " + Ui(delegate { return StripOf(a).Title; }) + ", saved '" + saved + "', original item/tooltip " + original);
+
+        StopProbe("N");
+        WaitUntil(delegate { return StripOf(a) == null; }, 3000, out ms);
+        int b = StartProbe("N2", "BVM Rename Probe", Guid.Empty);
+        bool kept = WaitUntil(delegate { ChannelStrip s = StripOf(b); return s != null && Ui(delegate { return s.Title; }) == "My Probe"; }, 2000, out ms);
+        Check("rename", "the name stays for the app's next process", kept, Ui(delegate { ChannelStrip s = StripOf(b); return s != null ? s.Title : "(none)"; }));
+
+        Ui(delegate { MenuItemOf(StripOf(b).ContextMenuStrip, "Rename").PerformClick(); form.RenameBox.Text = "Not kept"; return 0; });
+        h = Ui(delegate { return form.RenameBox.Handle; });
+        PostKey(h, VK_ESCAPE);
+        bool closed = WaitUntil(delegate { return Ui(delegate { return form.RenameBox == null; }); }, 1000, out ms);
+        string after = Ui(delegate { return StripOf(b).Title + " " + form.Visible; });
+        Check("rename", "Esc cancels the box (and does not hide the window)", closed && after == "My Probe True", after);
+
+        Ui(delegate { MenuItemOf(StripOf(b).ContextMenuStrip, "Use original name").PerformClick(); return 0; });
+        string back = Ui(delegate { return StripOf(b).Title; });
+        Check("rename", "Use original name brings the original back and forgets the name", back == "BVM Rename Probe" && Settings.Get("name.BVM Rename Probe|") == null, back);
+        StopProbe("N2");
+
+        // One of two same-named channels: the name belongs to its role only.
+        int sounds = StartProbe("NS", "BVM Role Rename", Guid.Empty, Guid.Empty, null, "--utility-sub-type=audio.mojom.AudioService");
+        int plain = StartProbe("NP", "BVM Role Rename", Guid.Empty, Guid.Empty);
+        WaitUntil(delegate { return StripOf(sounds) != null && StripOf(plain) != null; }, 2000, out ms);
+        Ui(delegate { form.RenameChannel(StripOf(sounds), "Probe sounds"); return 0; });
+        string both = Ui(delegate { return StripOf(sounds).Title + " | " + StripOf(plain).Title; });
+        Check("rename", "renaming one of two same-named channels names that one only (kept by its role)",
+            both == "Probe sounds | BVM Role Rename" && Settings.Get("name.BVM Role Rename|sounds") == "Probe sounds", both);
+        Ui(delegate { form.RenameChannel(StripOf(sounds), null); return 0; });
+        StopProbe("NS");
+        StopProbe("NP");
     }
 
     // Hiding a device from the tiles (Windows keeps it) and showing it again from another tile's menu.
