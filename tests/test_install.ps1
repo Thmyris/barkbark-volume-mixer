@@ -51,7 +51,7 @@ if (Test-Path $scratch) { Remove-Item -Recurse -Force $scratch }
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 foreach ($r in $roots + @($runKey, $approvedKey)) { New-Item -Force $r | Out-Null }
 New-Item -ItemType Directory -Force $data | Out-Null
-Set-Content (Join-Path $data 'window.txt') '1 2 3'
+Set-Content (Join-Path $data 'errors.log') 'test'
 
 try {
     $exe = Join-Path $dir 'BetterVolumeMixer.exe'
@@ -88,7 +88,7 @@ try {
     Report (-not (Test-Path (Join-Path $roots[0] 'SndVol.exe'))) 'uninstall removes the key it emptied' ''
     Report ((Test-Path (Join-Path $roots[1] 'SndVol.exe')) -and -not (Debugger $roots[1])) 'uninstall keeps a key with other values, without our Debugger' ''
     Report (-not (Test-Path $dir)) 'uninstall removes the installed copy' $dir
-    Report (-not (Test-Path $data)) 'uninstall removes the saved window position' $data
+    Report (-not (Test-Path $data)) 'uninstall removes the data folder' $data
     Report ($null -eq (StartupValue $runKey) -and $null -eq (StartupValue $approvedKey)) 'uninstall removes "Start with Windows" for the installed copy' "$(StartupValue $runKey) $(StartupValue $approvedKey)"
 
     # Uninstall leaves another program's redirect, and a startup entry for another copy, alone.

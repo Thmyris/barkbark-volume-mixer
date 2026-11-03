@@ -64,8 +64,9 @@ it has not exited after 3 seconds. If "Start with Windows" is on for another cop
 `install.ps1` points it at the installed copy; `uninstall.ps1` removes it when it starts the
 installed copy.
 
-Window position and height are kept in `%LOCALAPPDATA%\BetterVolumeMixer\window.txt`; unexpected
-errors go to `errors.log` next to it.
+The window opens in the middle of the screen, sized to fit its channels, and keeps fitting while
+apps come and go (until you resize it). Unexpected errors go to
+`%LOCALAPPDATA%\BetterVolumeMixer\errors.log`.
 
 ## Tests
 
@@ -78,7 +79,7 @@ open audio streams but never start them. No window shows or takes focus: the in-
 their window transparent, off-screen and unable to activate (`tests\QuietWindows.cs`), and the real
 exe runs on a separate desktop that is never displayed (`tests\HiddenDesktop.cs`). That desktop has
 no taskbar, so no test puts a tray icon on yours; the in-process tests never show theirs. The real
-exe there is a separate copy from one you have running, and saves its window position under
+exe there is a separate copy from one you have running, and keeps its data folder under
 `tests\out` (`BETTERVOLUMEMIXER_DATA`). Real apps' levels are only read, and the test checks they
 are unchanged at the end. The device level and mute test runs on a device whose level can change,
 other than the default when there is one, and puts it back.

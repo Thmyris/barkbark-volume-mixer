@@ -64,7 +64,7 @@ namespace BetterMixer
         ToolStripMenuItem startItem;
         int deactivatedAt = Environment.TickCount - 100000;
         bool inFrontAtTrayClick;
-        bool loaded;   // shown at least once, so it has a real position to save
+        bool loaded;   // shown at least once (Load has run)
         System.Threading.EventWaitHandle exitEvent;
         System.Threading.RegisteredWaitHandle exitWait;
 
@@ -328,40 +328,41 @@ namespace BetterMixer
         }
 
         // ---- window placement ----
+        // Every time it opens, the window is sized to fit its channels and put in the middle of the
+        // screen the pointer is on. While open it keeps fitting as apps come and go, around its
+        // centre, until the user resizes it; the next open fits it again.
 
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
             ApplySizes();
-            Rectangle saved = LoadPlacement();
-            int width = FitWidth();
-            if (TestMode)
-            {
-                Bounds = new Rectangle(SystemInformation.VirtualScreen.Right + 200, 0, width, Px(470));
-            }
-            else if (saved != Rectangle.Empty)
-            {
-                Bounds = new Rectangle(saved.X, saved.Y, width, Math.Max(MinimumSize.Height, saved.Height));
-            }
-            else
-            {
-                Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-                int h = Math.Max(MinimumSize.Height, Px(470));
-                Bounds = new Rectangle(wa.X + (wa.Width - width) / 2, wa.Y + (wa.Height - h) / 2, width, h);
-            }
-            KeepOnScreen();
+            FitAndCenter();
             loaded = true;
             timer.Start();
         }
 
+        void FitAndCenter()
+        {
+            userSized = false;
+            Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Size size = FitSize(wa);
+            if (TestMode)
+            {
+                Bounds = new Rectangle(SystemInformation.VirtualScreen.Right + 200, 0, size.Width, size.Height);
+                return;
+            }
+            Bounds = new Rectangle(wa.X + (wa.Width - size.Width) / 2, wa.Y + (wa.Height - size.Height) / 2, size.Width, size.Height);
+            KeepOnScreen();
+        }
+
         // Wide enough for every channel, up to 90% of the screen.
-        int FitWidth()
+        Size FitSize(Rectangle wa)
         {
             int frame = Width - ClientSize.Width;
             int content = deviceCol.Width + separator.Width + Math.Max(1, order.Count) * StripWidth + Px(4);
             int topNeed = deviceBox.Right + Px(12);
-            Rectangle wa = Screen.FromRectangle(Bounds).WorkingArea;
-            return Math.Max(MinimumSize.Width, Math.Min(Math.Max(content, topNeed) + frame, wa.Width * 9 / 10));
+            int width = Math.Max(MinimumSize.Width, Math.Min(Math.Max(content, topNeed) + frame, wa.Width * 9 / 10));
+            return new Size(width, Math.Max(MinimumSize.Height, Px(470)));
         }
 
         void KeepOnScreen()
@@ -378,13 +379,14 @@ namespace BetterMixer
             Bounds = b;
         }
 
-        // Grows the window when apps are added, until the user resizes it themselves.
-        void GrowToFit()
+        // Grows or shrinks the window to fit, keeping its centre, unless the user resized it.
+        internal void Refit()
         {
             if (userSized || WindowState != FormWindowState.Normal || !Visible) return;
-            int w = FitWidth();
-            if (w <= Width) return;
-            Width = w;
+            Size size = FitSize(Screen.FromRectangle(Bounds).WorkingArea);
+            if (size == Size) return;
+            Point c = new Point(Left + Width / 2, Top + Height / 2);
+            Bounds = new Rectangle(c.X - size.Width / 2, c.Y - size.Height / 2, size.Width, size.Height);
             KeepOnScreen();
         }
 
@@ -398,44 +400,6 @@ namespace BetterMixer
         {
             base.OnResizeEnd(e);
             if (Size != sizeAtResizeBegin) userSized = true;
-        }
-
-        string PlacementFile { get { return Path.Combine(DataDir, "window.txt"); } }
-
-        // "left top height", or Rectangle.Empty when there is none or it is off every screen.
-        Rectangle LoadPlacement()
-        {
-            try
-            {
-                if (!File.Exists(PlacementFile)) return Rectangle.Empty;
-                string[] p = File.ReadAllText(PlacementFile).Trim().Split(' ');
-                if (p.Length != 3) return Rectangle.Empty;
-                Rectangle r = new Rectangle(int.Parse(p[0], CultureInfo.InvariantCulture), int.Parse(p[1], CultureInfo.InvariantCulture),
-                    Px(200), int.Parse(p[2], CultureInfo.InvariantCulture));
-                Rectangle titleBar = new Rectangle(r.X, r.Y, r.Width, Px(30));
-                foreach (Screen s in Screen.AllScreens)
-                    if (s.WorkingArea.IntersectsWith(titleBar)) return r;
-            }
-            catch (Exception ex) { Log.Write(ex); }
-            return Rectangle.Empty;
-        }
-
-        void SavePlacement()
-        {
-            if (!loaded) return;   // started hidden and never opened: keep the saved position
-            try
-            {
-                Rectangle b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-                Directory.CreateDirectory(DataDir);
-                File.WriteAllText(PlacementFile, string.Format(CultureInfo.InvariantCulture, "{0} {1} {2}", b.X, b.Y, b.Height));
-            }
-            catch (Exception ex) { Log.Write(ex); }
-        }
-
-        protected override void OnFormClosing(FormClosingEventArgs e)
-        {
-            base.OnFormClosing(e);
-            if (!e.Cancel) SavePlacement();
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
@@ -547,7 +511,6 @@ namespace BetterMixer
                 Close();
                 return;
             }
-            SavePlacement();
             timer.Stop();
             Hide();
             deviceStrip.ClearPeak();
@@ -604,12 +567,17 @@ namespace BetterMixer
             ShowMixer();
         }
 
-        // Shows the window with the app list as it is now, and starts polling again.
+        // Shows the window with the app list as it is now, fitted and centred when it was hidden,
+        // and starts polling again.
         void ShowMixer()
         {
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-            if (!Visible) Show();
             try { PollNow(); } catch (Exception ex) { Log.Write(ex); }
+            if (!Visible)
+            {
+                if (loaded) FitAndCenter();   // the first show does it in OnLoad
+                Show();
+            }
             timer.Start();
             if (TestMode) return;
             Activate();
@@ -725,7 +693,7 @@ namespace BetterMixer
             order.AddRange(next);
             for (int i = 0; i < order.Count; i++) order[i].TabIndex = i;
             LayoutStrips();
-            GrowToFit();
+            Refit();
         }
 
         ChannelStrip NewStrip(string key)

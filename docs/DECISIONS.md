@@ -53,8 +53,6 @@ you disagree.
        `uninstall.ps1` removes the entry (and Task Manager's switch for it) when it starts the
        installed copy, and keeps one that starts another copy. Both write the `HKCU` of the account
        they run as. When you elevate with your own account, as usual, that is yours.
-     - A window started hidden never opened, so it has no position to save. Exiting it then leaves
-       your saved position alone.
    - With no taskbar (Explorer not running), X really closes, since there is nothing to hide in.
      If Explorer restarts, the icon comes back.
    - The single-copy lock is now per desktop. With your copy always running, a single lock would
@@ -123,10 +121,12 @@ you disagree.
     space, scrolls the row. Keyboard: Up/Down 1, PageUp/PageDown 10, Home/End, M or Space to mute,
     Left/Right to move between channels, Esc to close.
 
-15. **Window.** On opening, it is wide enough for every app (up to 90% of the screen). While open
-    it grows when apps appear, until you resize it yourself. Position and height are remembered
-    in `%LOCALAPPDATA%\BetterVolumeMixer\window.txt`. Only one copy runs; starting it again
-    brings the window forward (also out of the tray).
+15. **Window.** Every time it opens (start, tray icon, second start), it is sized to fit its
+    channels (up to 90% of the screen wide) and put in the middle of the screen the pointer is on
+    (changed at your request on 2026-11-03; it used to reopen where you left it). While open it
+    grows and shrinks around its centre as apps come and go, until you resize it yourself; the
+    next open fits it again. Nothing about the window is saved any more. Only one copy runs;
+    starting it again brings the window forward (also out of the tray).
 
 16. **Looks.** It follows the Windows dark/light app mode and your accent colour, with a dark
     title bar, device list and scroll bar in dark mode.
@@ -165,11 +165,13 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   start, and Exit;
 - "Start with Windows" against scratch keys: ticking, unticking, an entry for another copy, Task
   Manager's off switch. Your real startup entry is checked to be unchanged after the run;
-- the real exe started with `/tray`: no window, no second copy, opens when started normally, exits
-  on request, and saves no position when never opened;
+- the real exe started with `/tray`: no window, no second copy, opens centred when started
+  normally, exits on request;
+- the window's size following the apps (one channel wider per app, around its centre), and the
+  device's slider lining up with the apps' (with and without the scroll bar);
 - per-tick latency and the leak check;
-- the real exe started with SndVol's arguments (window in about 140 ms, correct size at 125%,
-  second start hands over, X exits when there is no taskbar, exits on the install scripts'
+- the real exe started with SndVol's arguments (window in about 190 ms, correct size at 125%,
+  centred, second start hands over, X exits when there is no taskbar, exits on the install scripts'
   request);
 - `install.ps1` / `uninstall.ps1` against scratch registry keys, including making a running copy
   exit cleanly and their handling of the startup entry.
@@ -201,6 +203,6 @@ Not verified:
 - Windows remembers a level per exe; for `MixerProbe.exe` it is left at 100%.
 - A scratch key `HKCU\Software\BetterVolumeMixerTest` is created and deleted by the install test
   and the "Start with Windows" test. Your real `Run` key is only read.
-- The real exe the tests run saves its window position under `tests\out` (the
-  `BETTERVOLUMEMIXER_DATA` variable, set only for the test processes), so your `window.txt` is
-  never touched.
+- The real exe the tests run keeps its data folder under `tests\out` (the
+  `BETTERVOLUMEMIXER_DATA` variable, set only for the test processes), so your
+  `%LOCALAPPDATA%\BetterVolumeMixer` is never touched.

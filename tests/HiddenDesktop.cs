@@ -11,7 +11,7 @@
 // 5. clicks the X button (WM_SYSCOMMAND SC_CLOSE): with no taskbar to hide in, it must exit;
 // 6. starts a third copy and sets its exit event, as install.ps1 and uninstall.ps1 do; it must exit.
 // Prints one line: window_ms=<n> second_exit_ms=<n> second_code=<n> windows=<n> taskbar=<0|1>
-//                  x_closed=<0|1> exit_closed=<0|1> width=<px> height=<px> dpi=<n> title=<...>
+//                  x_closed=<0|1> exit_closed=<0|1> centered=<0|1> width=<px> height=<px> dpi=<n> title=<...>
 //
 //   HiddenDesktop.exe hold <seconds> <exe> [args...]
 //
@@ -21,14 +21,13 @@
 //   HiddenDesktop.exe tray <exe>
 //
 // The hidden start that "Start with Windows" uses (<exe> /tray):
-// 1. starts it and asks it to exit before it was ever opened; it must exit and save no window
-//    position (in BETTERVOLUMEMIXER_DATA);
+// 1. starts it and asks it to exit before it was ever opened; it must exit;
 // 2. starts it again; it must keep running with no visible window;
 // 3. starts "<exe> /tray" once more, which must exit at once and leave the first copy hidden;
-// 4. starts "<exe>", which must hand over: the first copy's window shows;
+// 4. starts "<exe>", which must hand over: the first copy's window shows, centred;
 // 5. asks the first copy to exit.
-// Prints one line: ready_ms=<n> unshown_exit=<0|1> unshown_saved=<0|1> hidden_windows=<n>
-//                  tray_again_code=<n> tray_again_windows=<n> shown_ms=<n> handover_code=<n> exit_closed=<0|1>
+// Prints one line: ready_ms=<n> unshown_exit=<0|1> hidden_windows=<n> tray_again_code=<n>
+//                  tray_again_windows=<n> shown_ms=<n> shown_centered=<0|1> handover_code=<n> exit_closed=<0|1>
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -69,6 +68,21 @@ static class HiddenDesktop
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+    [StructLayout(LayoutKind.Sequential)]
+    struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public int dwFlags; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFO info);
+
+    // The window's centre is within 2 px of its screen's work area centre.
+    static bool Centered(IntPtr hwnd)
+    {
+        RECT r;
+        MONITORINFO mi = new MONITORINFO();
+        mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+        if (!GetWindowRect(hwnd, out r) || !GetMonitorInfoW(MonitorFromWindow(hwnd, 2), ref mi)) return false;
+        return Math.Abs((r.Left + r.Right) - (mi.rcWork.Left + mi.rcWork.Right)) <= 4 &&
+               Math.Abs((r.Top + r.Bottom) - (mi.rcWork.Top + mi.rcWork.Bottom)) <= 4;
+    }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags,
         IntPtr env, string dir, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
@@ -141,17 +155,11 @@ static class HiddenDesktop
     static string Tray(string exe)
     {
         if (!SetThreadDesktop(desk)) return "error=SetThreadDesktop";
-        string dataDir = Environment.GetEnvironmentVariable("BETTERVOLUMEMIXER_DATA");
-        if (string.IsNullOrEmpty(dataDir)) return "error=BETTERVOLUMEMIXER_DATA not set";
-        string placement = System.IO.Path.Combine(dataDir, "window.txt");
-        if (System.IO.File.Exists(placement)) System.IO.File.Delete(placement);
-
         PROCESS_INFORMATION unshown = new PROCESS_INFORMATION(), first = new PROCESS_INFORMATION();
         try
         {
             bool unshownExit = Start(exe + " /tray", out unshown) && WaitForListening(unshown.dwProcessId, 10000) >= 0 &&
                 RequestExit(unshown.dwProcessId) && ExitsCleanly(unshown, 5000);
-            bool unshownSaved = System.IO.File.Exists(placement);
 
             if (!Start(exe + " /tray", out first)) return "error=start " + Marshal.GetLastWin32Error();
             long readyMs = WaitForListening(first.dwProcessId, 10000);
@@ -173,19 +181,25 @@ static class HiddenDesktop
             Stopwatch sw = Stopwatch.StartNew();
             uint handoverCode = 999;
             long shownMs = -1;
+            bool shownCentered = false;
             PROCESS_INFORMATION plain;
             if (Start(exe, out plain))
             {
-                if (WaitForWindow(first.dwProcessId, 10000) != IntPtr.Zero) shownMs = sw.ElapsedMilliseconds;
+                IntPtr shown = WaitForWindow(first.dwProcessId, 10000);
+                if (shown != IntPtr.Zero)
+                {
+                    shownMs = sw.ElapsedMilliseconds;
+                    shownCentered = Centered(shown);
+                }
                 if (WaitForSingleObject(plain.hProcess, 10000) != 0) TerminateProcess(plain.hProcess, 1);
                 GetExitCodeProcess(plain.hProcess, out handoverCode);
                 CloseHandle(plain.hProcess);
                 CloseHandle(plain.hThread);
             }
             bool exitClosed = RequestExit(first.dwProcessId) && ExitsCleanly(first, 5000);
-            return string.Format("ready_ms={0} unshown_exit={1} unshown_saved={2} hidden_windows={3} tray_again_code={4} " +
-                "tray_again_windows={5} shown_ms={6} handover_code={7} exit_closed={8}",
-                readyMs, unshownExit ? 1 : 0, unshownSaved ? 1 : 0, hiddenWindows, trayAgainCode, trayAgainWindows, shownMs,
+            return string.Format("ready_ms={0} unshown_exit={1} hidden_windows={2} tray_again_code={3} " +
+                "tray_again_windows={4} shown_ms={5} shown_centered={6} handover_code={7} exit_closed={8}",
+                readyMs, unshownExit ? 1 : 0, hiddenWindows, trayAgainCode, trayAgainWindows, shownMs, shownCentered ? 1 : 0,
                 handoverCode, exitClosed ? 1 : 0);
         }
         finally
@@ -283,10 +297,11 @@ static class HiddenDesktop
             uint dpi = GetDpiForWindow(window);
             string title = "";
             bool taskbar = FindWindowW("Shell_TrayWnd", null) != IntPtr.Zero;
-            bool xClosed = false;
+            bool xClosed = false, centered = false;
             if (window != IntPtr.Zero)
             {
                 title = Text(window);
+                centered = Centered(window);
                 Snapshot(window, png);
                 PostMessage(window, WM_SYSCOMMAND, new IntPtr(SC_CLOSE), IntPtr.Zero);
                 xClosed = ExitsCleanly(first, 5000);
@@ -296,8 +311,8 @@ static class HiddenDesktop
             if (Start(cmd, out third) && WaitForWindow(third.dwProcessId, 10000) != IntPtr.Zero)
                 exitClosed = RequestExit(third.dwProcessId) && ExitsCleanly(third, 5000);
             return string.Format("window_ms={0} second_exit_ms={1} second_code={2} windows={3} taskbar={4} x_closed={5} " +
-                "exit_closed={6} width={7} height={8} dpi={9} title={10}",
-                windowMs, secondMs, secondCode, windows, taskbar ? 1 : 0, xClosed ? 1 : 0, exitClosed ? 1 : 0,
+                "exit_closed={6} centered={7} width={8} height={9} dpi={10} title={11}",
+                windowMs, secondMs, secondCode, windows, taskbar ? 1 : 0, xClosed ? 1 : 0, exitClosed ? 1 : 0, centered ? 1 : 0,
                 wr.Right - wr.Left, wr.Bottom - wr.Top, dpi, title);
         }
         finally

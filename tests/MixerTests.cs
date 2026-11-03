@@ -104,6 +104,7 @@ static class MixerTests
             Step("device level", TestDeviceLevel);
             Step("device switch", TestDeviceSwitch);
             Step("second copy", TestShowMessage);
+            Step("window size", TestWindowFits);
             Step("scrolling", TestScrolling);
             Step("latency", TestLatency);
             Step("meter", TestMeter);
@@ -705,6 +706,26 @@ static class MixerTests
     {
         string[] p = ends.Split(' ');
         return p.Length >= 4 && p[0] == p[1];
+    }
+
+    // A new app widens the window by one channel and its leaving narrows it back, around the
+    // window's centre.
+    static void TestWindowFits()
+    {
+        Ui(delegate { form.Refit(); return 0; });
+        Rectangle before = Ui(delegate { return form.Bounds; });
+        int sw = Ui(delegate { return form.Strips.Count > 0 ? form.Strips[0].Width : 0; });
+        int pid = StartProbe("F", "BVM Fit Probe", Guid.Empty);
+        long ms;
+        WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
+        Rectangle wide = Ui(delegate { return form.Bounds; });
+        StopProbe("F");
+        WaitUntil(delegate { return StripOf(pid) == null; }, 3000, out ms);
+        Rectangle back = Ui(delegate { return form.Bounds; });
+        int c0 = before.Left + before.Width / 2, c1 = wide.Left + wide.Width / 2;
+        Check("window size", "a new app widens the window by one channel, keeping its centre; it narrows back when the app leaves",
+            wide.Width == before.Width + sw && Math.Abs(c1 - c0) <= 1 && back.Width == before.Width,
+            before.Width + " -> " + wide.Width + " -> " + back.Width + " (channel " + sw + "), centre " + c0 + " -> " + c1);
     }
 
     static void TestScrolling()
