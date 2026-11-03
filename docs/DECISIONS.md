@@ -167,9 +167,18 @@ you disagree.
       it sets every member.
     - Your other controller, `claude-chime` ("Claude"), was already one channel per device; nothing
       changed for it.
-    - **Discord still shows twice** ("Discord", "Discord (2)"): app sounds and voice are two
-      helper processes started by the main `Discord.exe`, which has no session itself, so neither
-      started the other. The Windows mixer shows two as well.
+    - **Discord's two channels are named by what they play** (at your request, 2026-11-03: not
+      merged, named as they are): "Discord (sounds)" and "Discord (voice)". They are two helper
+      processes of the main `Discord.exe`, which has no session itself, so they are not merged.
+      When channels share a name, each one whose process has a known role gets it:
+      - "sounds": Chromium's audio service, which plays the app's own sounds. Its command line has
+        `--utility-sub-type=audio.mojom.AudioService`. This holds for every Chromium/Electron app.
+      - "voice": a process that loaded a module with "voice" in its name (`discord_voice.node`).
+
+      Neither looks at the install folder or version (`app-1.0.9266`), and nothing is saved, so the
+      names survive Discord updates. They would only break if Discord renamed `discord_voice.node`
+      or Chromium renamed its audio service; the channel then falls back to "Discord (2)". A
+      channel whose role is unknown keeps the plain numbering ("mpv", "mpv (2)").
 
 18. **Errors** go to `%LOCALAPPDATA%\BetterVolumeMixer\errors.log`, each distinct one once per
     run. The program keeps running.
@@ -212,6 +221,9 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   normally, exits on request;
 - the window's size following the apps (one channel wider per app, around its centre), and the
   device's slider lining up with the apps' (with and without the scroll bar);
+- names by role: probes posing as an audio service and as a voice process get "(sounds)" and
+  "(voice)", a plain one keeps its name; on your machine Discord reads "Discord (sounds)" and
+  "Discord (voice)";
 - the device tiles: one per device, the shown one and the default one marked, a tile pick
   switching the device;
 - the row look: switched by its button with the centre kept, every channel a row, the device's

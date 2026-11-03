@@ -18,8 +18,8 @@ without the stale sliders, the missing apps and the sliders that move when you t
   Nothing is cached from events, so a missed notification cannot leave a stale or missing slider.
 - Sessions that share a grouping GUID share one channel, as in the Windows mixer. So does an app and
   a helper process it started under the same name (WhatsApp Desktop, and the sliders your
-  `whatsapp volume mixer watcher` adds). Two unrelated apps with the same name are numbered: "mpv",
-  "mpv (2)".
+  `whatsapp volume mixer watcher` adds). Other channels with the same name are named by what they
+  play when that is known ("Discord (sounds)", "Discord (voice)"), else numbered: "mpv", "mpv (2)".
 - Windows playing a microphone ("Listen to this device", a Bluetooth hands-free call) shows only
   while it plays.
 - A device whose level Windows cannot change (some headsets report a 0 dB to 0 dB range and are

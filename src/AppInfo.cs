@@ -43,7 +43,17 @@ namespace BetterMixer
             public IntPtr ExitStatus, PebBaseAddress, AffinityMask, BasePriority, UniqueProcessId, InheritedFromUniqueProcessId;
         }
 
+        [DllImport("ntdll.dll")]
+        static extern int NtQueryInformationProcess(IntPtr h, int infoClass, IntPtr buffer, int size, out int returned);
+        [DllImport("psapi.dll", SetLastError = true)]
+        static extern bool EnumProcessModulesEx(IntPtr h, [Out] IntPtr[] modules, int size, out int needed, int filter);
+        [DllImport("psapi.dll", CharSet = CharSet.Unicode)]
+        static extern int GetModuleBaseNameW(IntPtr h, IntPtr module, StringBuilder name, int size);
+        const uint PROCESS_QUERY_INFORMATION = 0x0400, PROCESS_VM_READ = 0x0010;
+
         List<int> ancestors;
+        string role;                    // null until known; see Role()
+        int roleCheckedAt;
 
         public ProcInfo(int pid)
         {
@@ -103,6 +113,70 @@ namespace BetterMixer
                 finally { CloseHandle(h); }
             }
             return ancestors;
+        }
+
+        // What this process plays, for telling apart two channels of one app (Discord's app sounds
+        // and its voice): "sounds" for a Chromium/Electron audio service (its command line has
+        // --utility-sub-type=audio.mojom.AudioService), "voice" for a process that loaded a module
+        // with "voice" in its name (discord_voice.node), "" when neither. Neither depends on the
+        // app's folder or version, so it holds across updates. Modules can load later, so "" is
+        // checked again after 5 seconds; a role once found is kept.
+        public string Role()
+        {
+            if (role != null && (role.Length > 0 || unchecked(Environment.TickCount - roleCheckedAt) < 5000)) return role;
+            roleCheckedAt = Environment.TickCount;
+            role = "";
+            if (handle == IntPtr.Zero) return role;
+            string cmd = CommandLine(handle);
+            if (cmd.IndexOf("--utility-sub-type=audio.mojom.AudioService", StringComparison.OrdinalIgnoreCase) >= 0) role = "sounds";
+            else if (HasModule(Pid, "voice")) role = "voice";
+            return role;
+        }
+
+        // ProcessCommandLineInformation (Windows 8.1 and later): a UNICODE_STRING and its text.
+        static string CommandLine(IntPtr h)
+        {
+            int size = 4096, returned;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                IntPtr buf = Marshal.AllocHGlobal(size);
+                try
+                {
+                    int status = NtQueryInformationProcess(h, 60, buf, size, out returned);
+                    if (status == 0)
+                    {
+                        int len = Marshal.ReadInt16(buf) & 0xFFFF;
+                        IntPtr text = Marshal.ReadIntPtr(buf, IntPtr.Size);
+                        return text == IntPtr.Zero ? "" : Marshal.PtrToStringUni(text, len / 2);
+                    }
+                    if (returned <= size) return "";
+                    size = returned;
+                }
+                finally { Marshal.FreeHGlobal(buf); }
+            }
+            return "";
+        }
+
+        static bool HasModule(int pid, string part)
+        {
+            IntPtr h = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid);
+            if (h == IntPtr.Zero) return false;
+            try
+            {
+                IntPtr[] mods = new IntPtr[1024];
+                int needed;
+                if (!EnumProcessModulesEx(h, mods, mods.Length * IntPtr.Size, out needed, 3)) return false;   // LIST_MODULES_ALL
+                int n = Math.Min(mods.Length, needed / IntPtr.Size);
+                StringBuilder sb = new StringBuilder(260);
+                for (int i = 0; i < n; i++)
+                {
+                    sb.Length = 0;
+                    if (GetModuleBaseNameW(h, mods[i], sb, sb.Capacity) > 0 &&
+                        sb.ToString().IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                }
+                return false;
+            }
+            finally { CloseHandle(h); }
         }
 
         static bool Times(IntPtr h, out long created)

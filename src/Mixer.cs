@@ -455,6 +455,7 @@ namespace BetterMixer
 
             foreach (AppGroup g in result) Describe(g);
             MergeHelpers(result);
+            NameRoles(result);
 
             Dictionary<string, int> nameCount = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
             foreach (AppGroup g in result)
@@ -501,6 +502,28 @@ namespace BetterMixer
                     groups.RemoveAt(j);
                     j--;
                 }
+        }
+
+        // Channels that share a name are told apart by what their process plays, when that is known
+        // (ProcInfo.Role): Discord's two become "Discord (sounds)" and "Discord (voice)". The rest
+        // are numbered afterwards: "mpv", "mpv (2)".
+        static void NameRoles(List<AppGroup> groups)
+        {
+            Dictionary<string, int> count = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
+            foreach (AppGroup g in groups)
+            {
+                int n;
+                count.TryGetValue(g.Name, out n);
+                count[g.Name] = n + 1;
+            }
+            foreach (AppGroup g in groups)
+            {
+                if (g.IsSystem || count[g.Name] < 2) continue;
+                string role = "";
+                foreach (Session s in g.Sessions)
+                    if (s.Proc != null && (role = s.Proc.Role()).Length > 0) break;
+                if (role.Length > 0) g.Name = g.Name + " (" + role + ")";
+            }
         }
 
         static bool Related(AppGroup a, AppGroup b)

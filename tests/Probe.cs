@@ -9,6 +9,8 @@
 //       and unmuted, because Windows remembers the last level per exe.
 //       With a child tag it then starts a child probe ("hold <dir> <child-tag> <name>"), as an app
 //       starts a helper process: same name, a grouping of its own.
+//   Any of these may carry "--" arguments: "--load=<dll>" loads that DLL; the others only show in
+//   the command line. They let a probe look like Discord's voice and sounds processes.
 //   MixerProbe.exe tone <dir> <tag> <device-id> <amplitude> <seconds>
 //       Makes sound: a 440 Hz sine with the given peak (0-1) on that one device, for the meter
 //       tests. run_tests.ps1 only ever names a device whose name the user gave (-SoundDevice).
@@ -35,10 +37,25 @@ static class Probe
 
     static IAudioClient client;   // kept alive: the session lasts as long as the stream
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr LoadLibraryW(string path);
+
     [MTAThread]
     static int Main(string[] args)
     {
         if (args.Length == 1 && args[0] == "noop") return 0;
+        // Arguments starting with "--" are not positional. "--load=<dll>" loads that DLL (the voice
+        // role test); the others are only there to be seen in the command line (the sounds role).
+        if (args.Length > 0 && args[0] != "detach")
+        {
+            System.Collections.Generic.List<string> rest = new System.Collections.Generic.List<string>();
+            foreach (string a in args)
+            {
+                if (a.StartsWith("--load=", StringComparison.Ordinal)) LoadLibraryW(a.Substring(7));
+                else if (!a.StartsWith("--", StringComparison.Ordinal)) rest.Add(a);
+            }
+            args = rest.ToArray();
+        }
         if (args.Length >= 2 && args[0] == "detach")
         {
             string rest = "";

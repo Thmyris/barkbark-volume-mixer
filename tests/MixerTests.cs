@@ -99,6 +99,7 @@ static class MixerTests
             Step("helpers", TestHelpers);
             Step("apps appear", TestAppsAppear);
             Step("helper process", TestHelperProcess);
+            Step("names", TestRoleNames);
             Step("set level from the mixer", TestSetFromUi);
             Step("mouse", TestMouse);
             Step("keyboard", TestKeyboard);
@@ -296,6 +297,31 @@ static class MixerTests
         Check("helper process", "a helper process with the app's name shares the app's channel", one, names + ", " + ms + " ms");
         StopProbe("HC");
         StopProbe("H");
+    }
+
+    // Same-named channels of unrelated processes are named by what they play: one probe looks like
+    // a Chromium audio service, one has a module with "voice" in its name, one is plain.
+    static void TestRoleNames()
+    {
+        string dll = Path.Combine(outDir, "probes", "bvm_voice_test.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(dll));
+        File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), dll, true);
+        int sounds = StartProbe("RS", "BVM Role Probe", Guid.Empty, Guid.Empty, null, "--utility-sub-type=audio.mojom.AudioService");
+        int voice = StartProbe("RV", "BVM Role Probe", Guid.Empty, Guid.Empty, null, "\"--load=" + dll + "\"");
+        int plain = StartProbe("RP", "BVM Role Probe", Guid.Empty, Guid.Empty);
+        long ms;
+        WaitUntil(delegate { return StripOf(sounds) != null && StripOf(voice) != null && StripOf(plain) != null; }, 3000, out ms);
+        string names = Ui(delegate
+        {
+            List<string> n = new List<string>();
+            foreach (int pid in new int[] { sounds, voice, plain }) { ChannelStrip s = StripOf(pid); n.Add(s != null ? s.Title : "(none)"); }
+            return string.Join(" | ", n.ToArray());
+        });
+        Check("names", "same-named channels are named by what they play (Discord's sounds and voice); others keep the name",
+            names == "BVM Role Probe (sounds) | BVM Role Probe (voice) | BVM Role Probe", names);
+        StopProbe("RS");
+        StopProbe("RV");
+        StopProbe("RP");
     }
 
     static void TestAppsAppear()
@@ -1098,10 +1124,12 @@ static class MixerTests
 
     static int StartProbe(string tag, string name, Guid grouping) { return StartProbe(tag, name, grouping, Guid.Empty); }
 
-    static int StartProbe(string tag, string name, Guid grouping, Guid shared) { return StartProbe(tag, name, grouping, shared, null); }
+    static int StartProbe(string tag, string name, Guid grouping, Guid shared) { return StartProbe(tag, name, grouping, shared, null, ""); }
+    static int StartProbe(string tag, string name, Guid grouping, Guid shared, string childTag) { return StartProbe(tag, name, grouping, shared, childTag, ""); }
 
     // With a child tag, the probe starts a child probe of the same name once its own session exists.
-    static int StartProbe(string tag, string name, Guid grouping, Guid shared, string childTag)
+    // Flags ("--...") go on the probe's command line (see Probe.cs).
+    static int StartProbe(string tag, string name, Guid grouping, Guid shared, string childTag, string flags)
     {
         string dir = Path.Combine(outDir, "probes");
         Directory.CreateDirectory(dir);
@@ -1110,8 +1138,8 @@ static class MixerTests
                 foreach (string f in new string[] { t + ".ready", t + ".stop" })
                     if (File.Exists(Path.Combine(dir, f))) File.Delete(Path.Combine(dir, f));
         string probe = Path.Combine(binDir, "MixerProbe.exe");
-        string args = string.Format("detach \"{0}\" hold \"{1}\" {2} \"{3}\" {4} 300 {5} {6}", probe, dir, tag,
-            name ?? "-", grouping == Guid.Empty ? "-" : grouping.ToString(), shared == Guid.Empty ? "-" : shared.ToString(), childTag ?? "");
+        string args = string.Format("detach \"{0}\" hold \"{1}\" {2} \"{3}\" {4} 300 {5} {6} {7}", probe, dir, tag,
+            name ?? "-", grouping == Guid.Empty ? "-" : grouping.ToString(), shared == Guid.Empty ? "-" : shared.ToString(), childTag ?? "", flags);
         ProcessStartInfo psi = new ProcessStartInfo(probe, args.TrimEnd());
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
