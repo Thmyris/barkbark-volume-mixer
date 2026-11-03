@@ -145,6 +145,7 @@ namespace BetterMixer
             Controls.Add(body);
             Controls.Add(topBar);
             SetUpTray();
+            deviceStrip.ContextMenuStrip = DeviceMenu(delegate { return mixer.Device != null ? mixer.Device.Id : null; });
 
             ApplyLook();
             ApplyColors();
@@ -278,6 +279,7 @@ namespace BetterMixer
             lookButton.SetTheme(theme);
             trayMenu.Renderer = theme.MenuRenderer();
             foreach (ToolStripItem i in trayMenu.Items) i.ForeColor = theme.Text;
+            foreach (ContextMenuStrip m in menus) ColorMenu(m);
             if (IsHandleCreated) theme.ApplyTitleBar(Handle);
             theme.ApplyControl(hbar, "DarkMode_Explorer");
             theme.ApplyControl(vbar, "DarkMode_Explorer");
@@ -463,6 +465,7 @@ namespace BetterMixer
                 tips.Dispose();
                 tray.Dispose();
                 trayMenu.Dispose();
+                foreach (ContextMenuStrip m in menus) m.Dispose();
                 icons.Dispose();   // after the strips that draw these bitmaps
             }
         }
@@ -481,6 +484,59 @@ namespace BetterMixer
         // The X button, Alt+F4 and Esc hide the window and keep the program in the tray. Exit in
         // the tray menu ends it. WM_CLOSE from elsewhere (Task Manager, Windows shutting down)
         // still ends it.
+
+        // ---- right-click menus ----
+        // As in SndVol, they open Windows' own dialogs: a device's Properties (where it is renamed,
+        // on the General tab), the Sound control panel, and its Sounds tab for System Sounds.
+
+        readonly List<ContextMenuStrip> menus = new List<ContextMenuStrip>();
+
+        // Starts "rundll32 shell32.dll,Control_RunDLL <args>", the way SndVol opens these dialogs.
+        // The tests replace it, so they never open a dialog on the user's screen.
+        internal static Action<string> OpenControlPanel = delegate(string args)
+        {
+            try { System.Diagnostics.Process.Start(Path.Combine(Environment.SystemDirectory, "rundll32.exe"), "shell32.dll,Control_RunDLL " + args).Dispose(); }
+            catch (Exception ex) { Log.Write(ex); }
+        };
+
+        internal static string DevicePropertiesArgs(string deviceId) { return "mmsys.cpl,," + deviceId + ",general"; }
+
+        // id gives the device when the menu is used (the device channel follows the shown device).
+        ContextMenuStrip DeviceMenu(Func<string> id)
+        {
+            ToolStripMenuItem props = new ToolStripMenuItem("Properties (rename)", null, delegate
+            {
+                string d = id();
+                if (!string.IsNullOrEmpty(d)) OpenControlPanel(DevicePropertiesArgs(d));
+            });
+            props.Font = new Font(props.Font, FontStyle.Bold);
+            return NewMenu(props, new ToolStripMenuItem("Sound control panel", null, delegate { OpenControlPanel("mmsys.cpl"); }));
+        }
+
+        ContextMenuStrip NewMenu(params ToolStripItem[] items)
+        {
+            ContextMenuStrip m = new ContextMenuStrip();
+            m.ShowImageMargin = false;
+            m.Items.AddRange(items);
+            ColorMenu(m);
+            menus.Add(m);
+            return m;
+        }
+
+        void DropMenu(Control c)
+        {
+            ContextMenuStrip m = c.ContextMenuStrip;
+            if (m == null) return;
+            c.ContextMenuStrip = null;
+            menus.Remove(m);
+            m.Dispose();
+        }
+
+        void ColorMenu(ContextMenuStrip m)
+        {
+            m.Renderer = theme.MenuRenderer();
+            foreach (ToolStripItem i in m.Items) i.ForeColor = theme.Text;
+        }
 
         void SetUpTray()
         {
@@ -654,6 +710,7 @@ namespace BetterMixer
                 DeviceTile t = tiles[tiles.Count - 1];
                 tiles.RemoveAt(tiles.Count - 1);
                 topBar.Controls.Remove(t);
+                DropMenu(t);
                 tipText.Remove(t);
                 tips.SetToolTip(t, null);
                 t.Dispose();
@@ -662,6 +719,7 @@ namespace BetterMixer
             {
                 DeviceTile t = new DeviceTile(theme);
                 t.Picked += delegate { PickDevice(t.DeviceId); };
+                t.ContextMenuStrip = DeviceMenu(delegate { return t.DeviceId; });
                 t.TabIndex = tiles.Count;
                 topBar.Controls.Add(t);
                 tiles.Add(t);
@@ -705,6 +763,7 @@ namespace BetterMixer
                     strips[g.Key] = s;
                 }
                 s.SetTitle(g.Name);
+                if (g.IsSystem && s.ContextMenuStrip == null) s.ContextMenuStrip = NewMenu(new ToolStripMenuItem("Windows sounds", null, delegate { OpenControlPanel("mmsys.cpl,,sounds"); }));
                 s.SetIcon(icons.Get(g.IconSource, iconSize));
                 SetTip(s, g.Detail);
                 next.Add(s);
@@ -719,6 +778,7 @@ namespace BetterMixer
                 tipText.Remove(s);
                 tips.SetToolTip(s, null);
                 viewport.Controls.Remove(s);
+                DropMenu(s);
                 s.Dispose();
             }
 

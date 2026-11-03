@@ -115,6 +115,7 @@ static class MixerTests
             Step("latency", TestLatency);
             Step("meter", TestMeter);
             Step("sound", TestSound);
+            Step("menus", TestMenus);
             Step("snapshot", TestSnapshot);
             Step("tray", TestTray);
             Step("start with windows", TestStartWithWindows);
@@ -1061,6 +1062,52 @@ static class MixerTests
         using (Process p = Process.Start(psi)) p.WaitForExit();
         probeTags.Add(tag);
         return WaitReady(tag);
+    }
+
+    // Right-click menus. The command a menu item would run is recorded, never run, so no dialog
+    // opens; run_tests.ps1 opens the real Properties dialog on its hidden desktop.
+    static void TestMenus()
+    {
+        List<string> opened = new List<string>();
+        Action<string> real = MixerForm.OpenControlPanel;
+        MixerForm.OpenControlPanel = delegate(string a) { lock (opened) opened.Add(a); };
+        try
+        {
+            string shown = Ui(delegate { return form.Mixer.Device.Id; });
+            string other = Ui(delegate
+            {
+                foreach (DeviceTile t in form.DeviceTiles) if (t.DeviceId != shown) return t.DeviceId;
+                return shown;
+            });
+            string got = Ui(delegate
+            {
+                MenuItemOf(form.DeviceStrip.ContextMenuStrip, "Properties (rename)").PerformClick();
+                foreach (DeviceTile t in form.DeviceTiles)
+                    if (t.DeviceId == other) MenuItemOf(t.ContextMenuStrip, "Properties (rename)").PerformClick();
+                MenuItemOf(form.DeviceStrip.ContextMenuStrip, "Sound control panel").PerformClick();
+                ChannelStrip sys = form.StripFor(Mixer.SystemKey);
+                MenuItemOf(sys.ContextMenuStrip, "Windows sounds").PerformClick();
+                return string.Join(" | ", opened.ToArray());
+            });
+            string want = string.Join(" | ", new string[] { MixerForm.DevicePropertiesArgs(shown), MixerForm.DevicePropertiesArgs(other), "mmsys.cpl", "mmsys.cpl,,sounds" });
+            Check("menus", "right-click menus open the device's Properties (on the channel and on each tile), the Sound control panel, and Windows sounds",
+                got == want, got);
+            bool appMenu = Ui(delegate
+            {
+                foreach (ChannelStrip s in form.Strips) if (s.Tag as string != Mixer.SystemKey && s.ContextMenuStrip != null) return true;
+                return false;
+            });
+            Check("menus", "app channels have no menu", !appMenu, "");
+            File.WriteAllText(Path.Combine(outDir, "device-id.txt"), shown);   // for run_tests.ps1's real dialog check
+        }
+        finally { MixerForm.OpenControlPanel = real; }
+    }
+
+    static ToolStripItem MenuItemOf(ContextMenuStrip m, string text)
+    {
+        if (m == null) throw new Exception("no menu (looking for '" + text + "')");
+        foreach (ToolStripItem i in m.Items) if (i.Text == text) return i;
+        throw new Exception("no menu item '" + text + "'");
     }
 
     static void TestSnapshot()

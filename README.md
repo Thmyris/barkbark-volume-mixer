@@ -28,6 +28,9 @@ without the stale sliders, the missing apps and the sliders that move when you t
 
 Mouse: click or drag a slider; the wheel moves the channel under the pointer by 2; Shift+wheel, or
 the wheel over empty space, scrolls the channels.
+Right-click the device (its channel or its tile) for "Properties (rename)", which opens Windows' own
+Properties dialog where the device is renamed, and "Sound control panel"; right-click System Sounds
+for "Windows sounds".
 Keyboard: Tab between channels and device tiles; the arrows along a slider 1 (Up/Down in columns,
 Right/Left in rows), PageUp/PageDown 10, Home 100, End 0, M or Space mute, the other arrows next
 channel, Esc closes.

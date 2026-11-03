@@ -18,6 +18,12 @@
 // Starts <exe> there, prints "pid=<n>" once its window is up, then waits up to <seconds> for it
 // to exit and prints "exit_code=<n>" (or "exit_code=timeout", after ending it).
 //
+//   HiddenDesktop.exe window <snapshot.png> "<command line>"
+//
+// Runs the command line as given (for rundll32, whose arguments must not be quoted), waits for
+// its window, saves a picture of it, prints "title=<...>", then closes it (WM_CLOSE, then ends
+// the process if it is still running after 3 seconds).
+//
 //   HiddenDesktop.exe tray <exe>
 //
 // The hidden start that "Start with Windows" uses (<exe> /tray):
@@ -101,6 +107,7 @@ static class HiddenDesktop
     {
         bool hold = args.Length > 0 && args[0] == "hold";
         bool tray = args.Length > 0 && args[0] == "tray";
+        bool window = args.Length > 2 && args[0] == "window";
         if (args.Length < (hold ? 3 : 2))
         {
             Console.Error.WriteLine("usage: HiddenDesktop <snapshot.png> <exe> [args...]\n       HiddenDesktop hold <seconds> <exe> [args...]\n       HiddenDesktop tray <exe>");
@@ -120,7 +127,8 @@ static class HiddenDesktop
         // belongs to the hidden desktop.
         Thread t = new Thread(delegate()
         {
-            result = hold ? Hold(cmd.ToString(), int.Parse(args[1]) * 1000) : tray ? Tray("\"" + args[1] + "\"") : Run(cmd.ToString(), args[0]);
+            result = hold ? Hold(cmd.ToString(), int.Parse(args[1]) * 1000) : tray ? Tray("\"" + args[1] + "\"")
+                   : window ? ShowWindowOf(args[2], args[1]) : Run(cmd.ToString(), args[0]);
         });
         t.Start();
         t.Join();
@@ -211,6 +219,30 @@ static class HiddenDesktop
                 CloseHandle(p.hProcess);
                 CloseHandle(p.hThread);
             }
+        }
+    }
+
+    static string ShowWindowOf(string cmd, string png)
+    {
+        if (!SetThreadDesktop(desk)) return "error=SetThreadDesktop";
+        PROCESS_INFORMATION p;
+        if (!Start(cmd, out p)) return "error=start " + Marshal.GetLastWin32Error();
+        try
+        {
+            IntPtr w = WaitForWindow(p.dwProcessId, 10000);
+            if (w == IntPtr.Zero) return "error=no window";
+            Thread.Sleep(500);   // let it finish drawing
+            string title = Text(w);
+            Snapshot(w, png);
+            PostMessage(w, 0x0010, IntPtr.Zero, IntPtr.Zero);   // WM_CLOSE
+            WaitForSingleObject(p.hProcess, 3000);
+            return "title=" + title;
+        }
+        finally
+        {
+            if (WaitForSingleObject(p.hProcess, 0) != 0) TerminateProcess(p.hProcess, 1);
+            CloseHandle(p.hProcess);
+            CloseHandle(p.hThread);
         }
     }
 

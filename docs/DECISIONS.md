@@ -110,6 +110,14 @@ you disagree.
       device and an accent bar under the one shown. The full name is in the tooltip. Tiles are
       108×68 px at 100% scaling, so many devices make the window wider; there is no wrapping.
 
+    - **Right-click menus** (at your request, 2026-11-03). On the device channel and on every
+      device tile: "Properties (rename)" opens Windows' Properties dialog for that device, whose
+      General tab has the name to edit (and Levels, Enhancements, Advanced). "Sound control panel"
+      opens the Playback list. On System Sounds: "Windows sounds" opens the Sounds tab. These run
+      the same commands SndVol does (`rundll32 shell32.dll,Control_RunDLL mmsys.cpl,,<device
+      id>,general`, found in `SndVol.exe`), so the dialogs are Windows' own. App channels have no
+      menu, as in SndVol. The menu key and Shift+F10 open them too.
+
 12. **Devices whose level Windows cannot change are shown locked.** Your Arctis Nova Pro Wireless
     reports a volume range of 0 dB to 0 dB, so any level set on it stays at 100%. In SndVol the
     slider just snaps back. Here the level is greyed out and ignores input, the tooltip says why,
@@ -225,6 +233,9 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   normally, exits on request;
 - the window's size following the apps (one channel wider per app, around its centre), and the
   device's slider lining up with the apps' (with and without the scroll bar);
+- the right-click menus: each item's command (recorded, not run, in the window tests), and the real
+  Properties dialog opening on the hidden desktop (`tests\out\snapshot-properties.png`), closed
+  again without changes;
 - names by role: probes posing as an audio service and as a voice process get "(sounds)" and
   "(voice)", a plain one keeps its name; on your machine Discord reads "Discord (sounds)" and
   "Discord (voice)";
