@@ -111,6 +111,11 @@ you disagree.
       like SoundSwitch do. Like "Set Default", it sets the default for the console and multimedia
       roles. The default communications device is left as it is.
     - If Windows refuses, the click only shows that device, and the refusal goes to `errors.log`.
+    - **Hiding a device** (at your request, 2026-11-03): "Hide" in a device's right-click menu
+      takes its tile away; Windows keeps the device enabled. "Show hidden devices" in any device
+      menu lists the hidden ones that are connected, and picking one brings its tile back. The list
+      is kept in `settings.txt` (`hidden.devices`). A hidden device that is the Windows default
+      still has its apps shown in the mixer; only its tile is gone.
     - Not tested for real: the tests record the request instead of sending it, so your default
       never changed during a test run. They do check that Windows hands out the interface.
     - At your request (2026-11-03) the dropdown became a row of tiles: each device's icon and its

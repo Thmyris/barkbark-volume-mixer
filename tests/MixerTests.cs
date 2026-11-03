@@ -120,6 +120,7 @@ static class MixerTests
             Step("meter", TestMeter);
             Step("sound", TestSound);
             Step("menus", TestMenus);
+            Step("hide device", TestHideDevice);
             Step("snapshot", TestSnapshot);
             Step("tray", TestTray);
             Step("start with windows", TestStartWithWindows);
@@ -1265,6 +1266,47 @@ static class MixerTests
             File.WriteAllText(Path.Combine(outDir, "device-id.txt"), shown);   // for run_tests.ps1's real dialog check
         }
         finally { MixerForm.OpenControlPanel = real; }
+    }
+
+    // Hiding a device from the tiles (Windows keeps it) and showing it again from another tile's menu.
+    static void TestHideDevice()
+    {
+        string def = Ui(delegate { return form.Mixer.DefaultId; });
+        string other = Ui(delegate
+        {
+            foreach (DeviceTile t in form.DeviceTiles) if (t.DeviceId != def) return t.DeviceId;
+            return null;
+        });
+        if (other == null) { Info("only one output device; the hide test is skipped"); return; }
+        int before = Ui(delegate { return form.DeviceTiles.Count; });
+        int windowsBefore = Independent.DeviceCount();
+        Ui(delegate { foreach (DeviceTile t in form.DeviceTiles) if (t.DeviceId == other) MenuItemOf(t.ContextMenuStrip, "Hide").PerformClick(); return 0; });
+        string state = Ui(delegate
+        {
+            bool gone = !form.DeviceTiles.Exists(delegate(DeviceTile t) { return t.DeviceId == other; });
+            return gone + " " + form.DeviceTiles.Count + " " + Settings.Get("hidden.devices");
+        });
+        Check("hide device", "Hide on a device tile takes the tile away and saves it; Windows still has the device",
+            state == "True " + (before - 1) + " " + other && Independent.DeviceCount() == windowsBefore, state);
+
+        string listed = Ui(delegate
+        {
+            ToolStripMenuItem showHidden = (ToolStripMenuItem)MenuItemOf(form.DeviceTiles[0].ContextMenuStrip, "Show hidden devices");
+            List<string> names = new List<string>();
+            foreach (ToolStripItem i in showHidden.DropDownItems) names.Add(i.Text);
+            string name = form.Mixer.Find(other).Name;
+            ToolStripItem pick = null;
+            foreach (ToolStripItem i in showHidden.DropDownItems) if (i.Text == name) pick = i;
+            if (pick != null) pick.PerformClick();
+            return string.Join(", ", names.ToArray()) + " | " + name;
+        });
+        string back = Ui(delegate
+        {
+            return form.DeviceTiles.Exists(delegate(DeviceTile t) { return t.DeviceId == other; }) + " " + form.DeviceTiles.Count + " '" + Settings.Get("hidden.devices") + "'";
+        });
+        string[] l = listed.Split('|');
+        Check("hide device", "another tile's menu lists it under Show hidden devices, and picking it brings the tile back",
+            l[0].Trim() == l[1].Trim() && back == "True " + before + " ''", listed + " -> " + back);
     }
 
     static ToolStripItem MenuItemOf(ContextMenuStrip m, string text)

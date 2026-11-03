@@ -539,7 +539,69 @@ namespace BetterMixer
                 if (!string.IsNullOrEmpty(d)) OpenControlPanel(DevicePropertiesArgs(d));
             });
             props.Font = new Font(props.Font, FontStyle.Bold);
-            return NewMenu(props, new ToolStripMenuItem("Sound control panel", null, delegate { OpenControlPanel("mmsys.cpl"); }));
+            ToolStripMenuItem hide = new ToolStripMenuItem("Hide", null, delegate
+            {
+                string d = id();
+                if (!string.IsNullOrEmpty(d)) SetDeviceHidden(d, true);
+            });
+            ToolStripMenuItem hidden = new ToolStripMenuItem("Show hidden devices");
+            ContextMenuStrip m = NewMenu(props, new ToolStripMenuItem("Sound control panel", null, delegate { OpenControlPanel("mmsys.cpl"); }),
+                                         new ToolStripSeparator(), hide, hidden);
+            m.Opening += delegate { FillHiddenMenu(hidden); };
+            hiddenMenus.Add(hidden);
+            FillHiddenMenu(hidden);
+            return m;
+        }
+
+        // ---- hidden devices ----
+        // A device can be hidden from the tiles here while Windows keeps it enabled. The list is
+        // kept in settings.txt ("hidden.devices", ids separated by ";"). A hidden device that is the
+        // Windows default still has its apps shown; only its tile is gone.
+
+        readonly List<ToolStripMenuItem> hiddenMenus = new List<ToolStripMenuItem>();   // each device menu's "Show hidden devices"
+
+        HashSet<string> HiddenDevices()
+        {
+            HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string v = Settings.Get("hidden.devices");
+            if (!string.IsNullOrEmpty(v)) foreach (string id in v.Split(';')) if (id.Length > 0) set.Add(id);
+            return set;
+        }
+
+        internal void SetDeviceHidden(string id, bool hide)
+        {
+            HashSet<string> set = HiddenDevices();
+            if (hide ? !set.Add(id) : !set.Remove(id)) return;
+            List<string> ids = new List<string>(set);
+            ids.Sort(StringComparer.OrdinalIgnoreCase);
+            Settings.Set("hidden.devices", string.Join(";", ids.ToArray()));
+            RefreshDeviceUi();
+            hiddenMenus.RemoveAll(delegate(ToolStripMenuItem i) { return i.IsDisposed; });
+            foreach (ToolStripMenuItem i in hiddenMenus) FillHiddenMenu(i);
+            Refit();
+        }
+
+        // "Show hidden devices": one item per hidden device that is connected; none, and it is greyed.
+        void FillHiddenMenu(ToolStripMenuItem menu)
+        {
+            if (menu.IsDisposed) return;
+            ToolStripItem[] old = new ToolStripItem[menu.DropDownItems.Count];
+            menu.DropDownItems.CopyTo(old, 0);
+            menu.DropDownItems.Clear();
+            foreach (ToolStripItem i in old) i.Dispose();
+            HashSet<string> set = HiddenDevices();
+            foreach (DeviceInfo d in mixer.Devices)
+            {
+                if (!set.Contains(d.Id)) continue;
+                string id = d.Id;
+                ToolStripMenuItem item = new ToolStripMenuItem(d.Name, null, delegate { SetDeviceHidden(id, false); });
+                item.ForeColor = theme.Text;
+                menu.DropDownItems.Add(item);
+            }
+            menu.Enabled = menu.DropDownItems.Count > 0;
+            menu.DropDown.BackColor = theme.Back;
+            ((ToolStripDropDownMenu)menu.DropDown).ShowImageMargin = false;
+            menu.DropDown.Renderer = theme.MenuRenderer();
         }
 
         ContextMenuStrip NewMenu(params ToolStripItem[] items)
@@ -734,7 +796,10 @@ namespace BetterMixer
 
         void RefreshDeviceUi()
         {
-            while (tiles.Count > mixer.Devices.Count)
+            HashSet<string> hidden = HiddenDevices();
+            List<DeviceInfo> shown = new List<DeviceInfo>();
+            foreach (DeviceInfo d in mixer.Devices) if (!hidden.Contains(d.Id)) shown.Add(d);
+            while (tiles.Count > shown.Count)
             {
                 DeviceTile t = tiles[tiles.Count - 1];
                 tiles.RemoveAt(tiles.Count - 1);
@@ -744,7 +809,7 @@ namespace BetterMixer
                 tips.SetToolTip(t, null);
                 t.Dispose();
             }
-            while (tiles.Count < mixer.Devices.Count)
+            while (tiles.Count < shown.Count)
             {
                 DeviceTile t = new DeviceTile(theme);
                 t.Picked += delegate { TilePicked(t.DeviceId); };
@@ -755,7 +820,7 @@ namespace BetterMixer
             }
             for (int i = 0; i < tiles.Count; i++)
             {
-                DeviceInfo d = mixer.Devices[i];
+                DeviceInfo d = shown[i];
                 bool isDefault = d.Id == mixer.DefaultId;
                 Image img = icons.Get(d.IconPath.Length > 0 ? d.IconPath : FallbackDeviceIcon, DeviceTile.IconSize());
                 tiles[i].Set(d, img, isDefault, mixer.Device != null && d.Id == mixer.Device.Id);
