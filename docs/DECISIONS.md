@@ -102,9 +102,13 @@ you disagree.
 10. **Order.** System Sounds first, then apps in the order they first appeared. New apps go to
     the end. The order is kept when you switch devices and back.
 
-11. **The device list picks which device you see; it does not change the Windows default** (the
+11. **The device tiles pick which device you see; they do not change the Windows default** (the
     same as SndVol). The mixer follows the default device until you pick another one. Picking the
     default again makes it follow the default again.
+    - At your request (2026-11-03) the dropdown became a row of tiles: each device's icon and its
+      short name (Windows' description, such as "Speakers"), with "Default" under the default
+      device and an accent bar under the one shown. The full name is in the tooltip. Tiles are
+      108×68 px at 100% scaling, so many devices make the window wider; there is no wrapping.
 
 12. **Devices whose level Windows cannot change are shown locked.** Your Arctis Nova Pro Wireless
     reports a volume range of 0 dB to 0 dB, so any level set on it stays at 100%. In SndVol the
@@ -123,8 +127,9 @@ you disagree.
 
 14. **Input.** Clicking the slider jumps to that level. The wheel moves the channel under the
     pointer by 2 per notch, and touchpad half-notches add up. Shift+wheel, or the wheel over empty
-    space, scrolls the row. Keyboard: Up/Down 1, PageUp/PageDown 10, Home/End, M or Space to mute,
-    Left/Right to move between channels, Esc to close.
+    space, scrolls the channels. Keyboard: the arrows along a slider 1 (Up/Down in columns,
+    Right/Left in rows), PageUp/PageDown 10, Home/End, M or Space to mute, the other two arrows to
+    move between channels, Esc to close.
 
 15. **Window.** Every time it opens (start, tray icon, second start), it is sized to fit its
     channels (up to 90% of the screen wide) and put in the middle of the screen the pointer is on
@@ -134,7 +139,16 @@ you disagree.
     starting it again brings the window forward (also out of the tray).
 
 16. **Looks.** It follows the Windows dark/light app mode and your accent colour, with a dark
-    title bar, device list and scroll bar in dark mode.
+    title bar and scroll bars in dark mode.
+    - **Two layouts** (the row look added at your request, 2026-11-03). Columns are the old look.
+      Rows: the device on top, then one line per app (icon, name, a horizontal slider with its
+      segmented meter under it, the number, mute), scrolling down. In rows the window is 560 px wide
+      and as tall as its rows (up to 90% of the screen). The button at the top right shows a small
+      picture of the other look and switches to it, keeping the window's centre. The choice is
+      saved in `%LOCALAPPDATA%\BetterVolumeMixer\settings.txt` (`look=rows` or `look=columns`).
+      Nothing else is in that file. It is not in the tray menu.
+    - The column look's window is now 506 px tall at 100% scaling (it was 470), since the device
+      tiles make the top bar taller.
 
 17. **Names and icons.** The name is the one the app gave its session. Failing that, a Store
     app's package display name, then the exe's description, product name, or file name. The
@@ -198,6 +212,11 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   normally, exits on request;
 - the window's size following the apps (one channel wider per app, around its centre), and the
   device's slider lining up with the apps' (with and without the scroll bar);
+- the device tiles: one per device, the shown one and the default one marked, a tile pick
+  switching the device;
+- the row look: switched by its button with the centre kept, every channel a row, the device's
+  slider in line with the apps', clicking and Right on a row's slider, scrolling down to the last
+  row, the choice saved, and switching back (`tests\out\snapshot-rows.png`);
 - meters with real sound (you asked for it and mute the monitor with its remote): a -30 dBFS tone
   for about 3 seconds on the device named like "monitor" and no other. The app's meter reads
   -30 dB and lights the matching segments, shows -36 dB at level 50, the device's meter moves, and

@@ -6,23 +6,31 @@ without the stale sliders, the missing apps and the sliders that move when you t
 
 ## What it does
 
-- The output device's level, mute and peak meter on the left; one channel per app on the right.
-- Every channel shows its level as a number, and has a mute button and a peak meter.
+- A row of output devices across the top: click one to see its apps. The shown one is underlined,
+  and the Windows default says "Default". It follows the default device until you pick another one.
+- The device's level, mute and peak meter, then one channel per app.
+- Two looks, switched with the button at the top right: columns (vertical sliders side by side,
+  scrolling sideways) or rows (one app per line with a horizontal slider, scrolling down). The
+  choice is kept in `settings.txt`.
+- Every channel shows its level as a number, and has a mute button and a peak meter. An app's
+  meter shows what it sends on, after its own level.
 - Apps appear within about a quarter second of making a session, and leave as soon as the app exits.
   Nothing is cached from events, so a missed notification cannot leave a stale or missing slider.
-- Pick any output device in the list to see its apps. It follows the Windows default device until
-  you pick another one.
-- Sessions that share a grouping GUID share one channel, as in the Windows mixer (this keeps the
-  merged "WhatsApp" slider of `whatsapp volume mixer watcher` working). Two apps with the same name
-  are numbered: "mpv", "mpv (2)".
+- Sessions that share a grouping GUID share one channel, as in the Windows mixer. So does an app and
+  a helper process it started under the same name (WhatsApp Desktop, and the sliders your
+  `whatsapp volume mixer watcher` adds). Two unrelated apps with the same name are numbered: "mpv",
+  "mpv (2)".
+- Windows playing a microphone ("Listen to this device", a Bluetooth hands-free call) shows only
+  while it plays.
 - A device whose level Windows cannot change (some headsets report a 0 dB to 0 dB range and are
   set with their own dial) shows a greyed level; its mute button still works.
 - Follows the Windows dark/light app mode and accent color.
 
 Mouse: click or drag a slider; the wheel moves the channel under the pointer by 2; Shift+wheel, or
-the wheel over empty space, scrolls the row sideways.
-Keyboard: Tab between channels, Up/Down 1, PageUp/PageDown 10, Home 100, End 0, M or Space mute,
-Left/Right next channel, Esc closes.
+the wheel over empty space, scrolls the channels.
+Keyboard: Tab between channels and device tiles; the arrows along a slider 1 (Up/Down in columns,
+Right/Left in rows), PageUp/PageDown 10, Home 100, End 0, M or Space mute, the other arrows next
+channel, Esc closes.
 
 It has a tray icon. Closing the window (X, Alt+F4 or Esc) hides it there; while hidden it does no
 work at all. Click the tray icon to open the mixer (or hide it, when it is already in front);
@@ -104,7 +112,8 @@ making a running copy exit. Pictures of the window and the tray menu land in `te
 | `src\Mixer.cs` | the polled model: devices, sessions, grouping into channels |
 | `src\AppInfo.cs` | app names, icons (exe, resource, Store package logo), process liveness |
 | `src\ChannelStrip.cs` | one channel: owner-drawn slider, meter, mute button, input |
-| `src\MixerForm.cs` | the window and its tray icon |
+| `src\MixerForm.cs` | the window, its two looks and its tray icon |
+| `src\TopBar.cs` | the device tiles and the look button |
 | `src\Startup.cs` | "Start with Windows": the startup entry and Task Manager's switch for it |
 | `src\Theme.cs` | dark/light colors, accent, dark title bar and controls |
 | `src\Program.cs` | entry point and single-copy hand-over |

@@ -47,8 +47,8 @@ namespace BetterMixer
         int tick;
 
         readonly Panel topBar = new Panel();
-        readonly Label deviceLabel = new Label();
-        readonly ComboBox deviceBox = new ComboBox();
+        readonly List<DeviceTile> tiles = new List<DeviceTile>();   // one per output device, in the list's order
+        readonly LookButton lookButton;
         readonly Panel body = new Panel();
         readonly Panel deviceCol = new Panel();
         readonly Label deviceHeader = new Label();
@@ -57,7 +57,8 @@ namespace BetterMixer
         readonly Panel appsCol = new Panel();
         readonly Label appsHeader = new Label();
         readonly Panel viewport = new Panel();
-        readonly HScrollBar hbar = new HScrollBar();
+        readonly HScrollBar hbar = new HScrollBar();   // the column look's sideways scroll
+        readonly VScrollBar vbar = new VScrollBar();   // the row look's scroll
         readonly ToolTip tips = new ToolTip();
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
@@ -71,7 +72,7 @@ namespace BetterMixer
         readonly Dictionary<string, ChannelStrip> strips = new Dictionary<string, ChannelStrip>();
         readonly List<ChannelStrip> order = new List<ChannelStrip>();
         readonly Dictionary<Control, string> tipText = new Dictionary<Control, string>();
-        bool updatingDeviceBox;
+        bool rowsLook;   // the row look; saved in settings.txt
         bool userSized;
         Size sizeAtResizeBegin;
 
@@ -84,6 +85,8 @@ namespace BetterMixer
             mixer = new Mixer();
             theme = Theme.Current();
             deviceStrip = new ChannelStrip(theme);
+            lookButton = new LookButton(theme);
+            rowsLook = Settings.LoadRows();
 
             SuspendLayout();
             AutoScaleMode = AutoScaleMode.None;
@@ -93,18 +96,11 @@ namespace BetterMixer
             KeyPreview = true;
             try { Icon = Icon.ExtractAssociatedIcon(Path.Combine(Environment.SystemDirectory, "SndVol.exe")); } catch { }
 
-            deviceLabel.Text = "Output device";
-            deviceLabel.AutoSize = true;
-            deviceBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            deviceBox.DrawMode = DrawMode.OwnerDrawFixed;   // items in theme colors; frame and arrow from the Windows theme
-            deviceBox.DrawItem += DrawDeviceItem;
-            deviceBox.SelectionChangeCommitted += delegate { OnDevicePicked(); };
-            deviceBox.HandleCreated += delegate { theme.ApplyControl(deviceBox, "DarkMode_CFD"); };
             hbar.HandleCreated += delegate { theme.ApplyControl(hbar, "DarkMode_Explorer"); };
-            deviceBox.TabIndex = 0;
-            tips.SetToolTip(deviceBox, "Which output device to show");
-            topBar.Controls.Add(deviceLabel);
-            topBar.Controls.Add(deviceBox);
+            vbar.HandleCreated += delegate { theme.ApplyControl(vbar, "DarkMode_Explorer"); };
+            lookButton.Click += delegate { SetLook(!rowsLook); };
+            lookButton.TabIndex = 100;
+            topBar.Controls.Add(lookButton);
             topBar.Dock = DockStyle.Top;
             topBar.TabIndex = 0;
             topBar.Resize += delegate { LayoutTopBar(); };
@@ -122,19 +118,20 @@ namespace BetterMixer
             deviceStrip.MuteEdited += delegate { mixer.SetMasterMute(deviceStrip.Muted); };
             deviceCol.Controls.Add(deviceStrip);
             deviceCol.Controls.Add(deviceHeader);
-            deviceCol.Dock = DockStyle.Left;
-            deviceCol.TabIndex = 1;
+            deviceCol.TabIndex = 1;   // docked left (columns) or on top (rows) by ApplyLook
 
-            separator.Dock = DockStyle.Left;
             separator.Paint += PaintSeparator;
 
             // The viewport and scroll bar are placed by LayoutStrips, not docked: the bar's coming
             // and going changes the viewport's height inside a layout pass, which docking applies late.
             hbar.Visible = false;
             hbar.ValueChanged += delegate { LayoutStrips(); };
+            vbar.Visible = false;
+            vbar.ValueChanged += delegate { LayoutStrips(); };
             appsCol.Resize += delegate { LayoutStrips(); };
             appsCol.Controls.Add(viewport);
             appsCol.Controls.Add(hbar);
+            appsCol.Controls.Add(vbar);
             appsCol.Controls.Add(appsHeader);
             appsCol.Dock = DockStyle.Fill;
             appsCol.TabIndex = 2;
@@ -149,7 +146,7 @@ namespace BetterMixer
             Controls.Add(topBar);
             SetUpTray();
 
-            ApplySizes();
+            ApplyLook();
             ApplyColors();
             ResumeLayout(true);
 
@@ -168,7 +165,10 @@ namespace BetterMixer
 
         internal Mixer Mixer { get { return mixer; } }
         internal ChannelStrip DeviceStrip { get { return deviceStrip; } }
-        internal ComboBox DeviceBox { get { return deviceBox; } }
+        internal List<DeviceTile> DeviceTiles { get { return new List<DeviceTile>(tiles); } }
+        internal LookButton LookSwitch { get { return lookButton; } }
+        internal bool RowsLook { get { return rowsLook; } }
+        internal VScrollBar RowScrollBar { get { return vbar; } }
         internal List<ChannelStrip> Strips { get { return new List<ChannelStrip>(order); } }
         internal Panel Viewport { get { return viewport; } }
         internal HScrollBar ScrollBar { get { return hbar; } }
@@ -193,16 +193,18 @@ namespace BetterMixer
             UpdateLevels();
         }
 
-        // The same as picking the device in the list.
+        // The same as clicking the device's tile.
         internal void PickDevice(string id)
         {
-            for (int i = 0; i < deviceBox.Items.Count; i++)
-                if (((DeviceInfo)deviceBox.Items[i]).Id == id)
-                {
-                    deviceBox.SelectedIndex = i;
-                    OnDevicePicked();
-                    return;
-                }
+            if (mixer.Find(id) == null) return;
+            try
+            {
+                mixer.Select(id);
+                RefreshDeviceUi();
+                SyncStrips();
+                UpdateLevels();
+            }
+            catch (Exception ex) { Log.Write(ex); }
         }
 
         // ---- sizes and colors ----
@@ -211,16 +213,56 @@ namespace BetterMixer
         int Px(float v) { return (int)Math.Round(v * S); }
         int StripWidth { get { return Px(92); } }
 
+        int ColumnsHeight { get { return Px(506); } }   // the window's height in the column look
+
         void ApplySizes()
         {
-            topBar.Height = Px(44);
+            topBar.Height = DeviceTile.TileSize().Height + Px(12);
             deviceHeader.Height = appsHeader.Height = Font.Height + Px(10);
             deviceHeader.Padding = appsHeader.Padding = new Padding(Px(8), 0, 0, 0);
-            deviceCol.Width = StripWidth;
-            separator.Width = Px(9);
+            if (rowsLook)
+            {
+                deviceCol.Height = deviceHeader.Height + ChannelStrip.RowHeight();
+                separator.Height = Px(9);
+            }
+            else
+            {
+                deviceCol.Width = StripWidth;
+                separator.Width = Px(9);
+            }
             LayoutTopBar();
             int frameW = Width - ClientSize.Width, frameH = Height - ClientSize.Height;
-            MinimumSize = new Size(deviceCol.Width + separator.Width + StripWidth + frameW, Px(330) + frameH);
+            MinimumSize = rowsLook
+                ? new Size(Math.Max(Px(420), TopBarWidth()) + frameW,
+                           topBar.Height + deviceCol.Height + separator.Height + appsHeader.Height + ChannelStrip.RowHeight() + frameH)
+                : new Size(deviceCol.Width + separator.Width + StripWidth + frameW, topBar.Height + Px(286) + frameH);
+        }
+
+        // Columns: the device on the left, apps side by side, scrolling sideways. Rows: the device
+        // on top, apps one under the other, scrolling down.
+        void ApplyLook()
+        {
+            deviceCol.Dock = rowsLook ? DockStyle.Top : DockStyle.Left;
+            separator.Dock = rowsLook ? DockStyle.Top : DockStyle.Left;
+            deviceCol.Padding = Padding.Empty;
+            deviceStrip.Rows = rowsLook;
+            foreach (ChannelStrip s in strips.Values) s.Rows = rowsLook;
+            lookButton.RowsShown = rowsLook;
+            SetTip(lookButton, lookButton.Tip);
+            ApplySizes();
+            LayoutStrips();
+            separator.Invalidate();
+        }
+
+        // The look button: switches the look, keeps the window's centre, and remembers the choice.
+        internal void SetLook(bool rows)
+        {
+            if (rows == rowsLook) return;
+            rowsLook = rows;
+            Settings.SaveRows(rows);
+            ApplyLook();
+            userSized = false;
+            Refit();
         }
 
         void ApplyColors()
@@ -229,19 +271,17 @@ namespace BetterMixer
             ForeColor = theme.Text;
             foreach (Control c in new Control[] { topBar, body, deviceCol, appsCol, viewport, separator })
                 c.BackColor = theme.Back;
-            deviceLabel.ForeColor = theme.Text;
             deviceHeader.ForeColor = appsHeader.ForeColor = theme.SubText;
-            deviceBox.BackColor = theme.Back;
-            deviceBox.ForeColor = theme.Text;
             deviceStrip.SetTheme(theme);
-            foreach (ChannelStrip s in order) s.SetTheme(theme);
+            foreach (ChannelStrip s in strips.Values) s.SetTheme(theme);
+            foreach (DeviceTile t in tiles) t.SetTheme(theme);
+            lookButton.SetTheme(theme);
             trayMenu.Renderer = theme.MenuRenderer();
             foreach (ToolStripItem i in trayMenu.Items) i.ForeColor = theme.Text;
             if (IsHandleCreated) theme.ApplyTitleBar(Handle);
-            theme.ApplyControl(deviceBox, "DarkMode_CFD");
             theme.ApplyControl(hbar, "DarkMode_Explorer");
+            theme.ApplyControl(vbar, "DarkMode_Explorer");
             separator.Invalidate();
-            deviceBox.Invalidate();
         }
 
         void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -293,38 +333,30 @@ namespace BetterMixer
 
         void LayoutTopBar()
         {
-            int x = Px(12);
-            deviceLabel.Location = new Point(x, (topBar.Height - deviceLabel.Height) / 2);
-            int bx = deviceLabel.Right + Px(8);
-            int want = Px(220);
-            foreach (object o in deviceBox.Items)
-                want = Math.Max(want, TextRenderer.MeasureText(ItemText((DeviceInfo)o), deviceBox.Font).Width + Px(36));
-            int room = Math.Max(Px(120), topBar.ClientSize.Width - bx - Px(12));
-            deviceBox.SetBounds(bx, (topBar.Height - deviceBox.Height) / 2, Math.Min(want, room), deviceBox.Height);
-            deviceBox.DropDownWidth = Math.Max(deviceBox.Width, Math.Min(want, Px(600)));
+            Size ts = DeviceTile.TileSize();
+            int x = Px(8), y = (topBar.Height - ts.Height) / 2;
+            foreach (DeviceTile t in tiles)
+            {
+                t.SetBounds(x, y, ts.Width, ts.Height);
+                x += ts.Width + Px(4);
+            }
+            lookButton.Location = new Point(Math.Max(x + Px(8), topBar.ClientSize.Width - Px(8) - lookButton.Width),
+                                            (topBar.Height - lookButton.Height) / 2);
+        }
+
+        // The width the top bar needs: every device tile and the look button.
+        int TopBarWidth()
+        {
+            return Px(8) + tiles.Count * (DeviceTile.TileSize().Width + Px(4)) + Px(8) + lookButton.Width + Px(8);
         }
 
         void PaintSeparator(object sender, PaintEventArgs e)
         {
-            int x = separator.Width / 2;
-            using (Pen p = new Pen(theme.Separator)) e.Graphics.DrawLine(p, x, Px(8), x, separator.Height - Px(8));
-        }
-
-        string ItemText(DeviceInfo d)
-        {
-            return d.Id == mixer.DefaultId ? d.Name + "  (default)" : d.Name;
-        }
-
-        void DrawDeviceItem(object sender, DrawItemEventArgs e)
-        {
-            if (e.Index < 0) return;
-            bool selected = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
-            Color back = selected ? theme.Accent : theme.Back;
-            Color fore = selected ? Color.White : theme.Text;
-            using (SolidBrush b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
-            Rectangle r = new Rectangle(e.Bounds.X + Px(4), e.Bounds.Y, e.Bounds.Width - Px(4), e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, ItemText((DeviceInfo)deviceBox.Items[e.Index]), deviceBox.Font, r, fore,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            using (Pen p = new Pen(theme.Separator))
+            {
+                if (rowsLook) e.Graphics.DrawLine(p, Px(8), separator.Height / 2, separator.Width - Px(8), separator.Height / 2);
+                else e.Graphics.DrawLine(p, separator.Width / 2, Px(8), separator.Width / 2, separator.Height - Px(8));
+            }
         }
 
         // ---- window placement ----
@@ -355,14 +387,22 @@ namespace BetterMixer
             KeepOnScreen();
         }
 
-        // Wide enough for every channel, up to 90% of the screen.
+        // Columns: wide enough for every channel, up to 90% of the screen. Rows: tall enough for every
+        // channel, up to 90% of the screen.
         Size FitSize(Rectangle wa)
         {
-            int frame = Width - ClientSize.Width;
-            int content = deviceCol.Width + separator.Width + Math.Max(1, order.Count) * StripWidth + Px(4);
-            int topNeed = deviceBox.Right + Px(12);
-            int width = Math.Max(MinimumSize.Width, Math.Min(Math.Max(content, topNeed) + frame, wa.Width * 9 / 10));
-            return new Size(width, Math.Max(MinimumSize.Height, Px(470)));
+            int frameW = Width - ClientSize.Width, frameH = Height - ClientSize.Height;
+            if (rowsLook)
+            {
+                int content = topBar.Height + deviceCol.Height + separator.Height + appsHeader.Height +
+                              Math.Max(1, order.Count) * ChannelStrip.RowHeight() + Px(4);
+                int w = Math.Max(Px(560), TopBarWidth()) + frameW;
+                int h = Math.Min(content + frameH, wa.Height * 9 / 10);
+                return new Size(Math.Max(MinimumSize.Width, w), Math.Max(MinimumSize.Height, h));
+            }
+            int contentW = deviceCol.Width + separator.Width + Math.Max(1, order.Count) * StripWidth + Px(4);
+            int width = Math.Max(MinimumSize.Width, Math.Min(Math.Max(contentW, TopBarWidth()) + frameW, wa.Width * 9 / 10));
+            return new Size(width, Math.Max(MinimumSize.Height, ColumnsHeight));
         }
 
         void KeepOnScreen()
@@ -430,7 +470,7 @@ namespace BetterMixer
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (e.KeyCode == Keys.Escape && e.Modifiers == Keys.None && !deviceBox.DroppedDown)
+            if (e.KeyCode == Keys.Escape && e.Modifiers == Keys.None)
             {
                 e.Handled = true;
                 CloseToTray();
@@ -609,19 +649,31 @@ namespace BetterMixer
 
         void RefreshDeviceUi()
         {
-            updatingDeviceBox = true;
-            try
+            while (tiles.Count > mixer.Devices.Count)
             {
-                deviceBox.BeginUpdate();
-                deviceBox.Items.Clear();
-                foreach (DeviceInfo d in mixer.Devices)
-                {
-                    int i = deviceBox.Items.Add(d);
-                    if (mixer.Device != null && d.Id == mixer.Device.Id) deviceBox.SelectedIndex = i;
-                }
-                deviceBox.EndUpdate();
+                DeviceTile t = tiles[tiles.Count - 1];
+                tiles.RemoveAt(tiles.Count - 1);
+                topBar.Controls.Remove(t);
+                tipText.Remove(t);
+                tips.SetToolTip(t, null);
+                t.Dispose();
             }
-            finally { updatingDeviceBox = false; }
+            while (tiles.Count < mixer.Devices.Count)
+            {
+                DeviceTile t = new DeviceTile(theme);
+                t.Picked += delegate { PickDevice(t.DeviceId); };
+                t.TabIndex = tiles.Count;
+                topBar.Controls.Add(t);
+                tiles.Add(t);
+            }
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                DeviceInfo d = mixer.Devices[i];
+                bool isDefault = d.Id == mixer.DefaultId;
+                Image img = icons.Get(d.IconPath.Length > 0 ? d.IconPath : FallbackDeviceIcon, DeviceTile.IconSize());
+                tiles[i].Set(d, img, isDefault, mixer.Device != null && d.Id == mixer.Device.Id);
+                SetTip(tiles[i], d.Name + (isDefault ? "\nDefault device" : ""));
+            }
             LayoutTopBar();
 
             DeviceInfo dev = mixer.Device;
@@ -635,21 +687,6 @@ namespace BetterMixer
             SetTip(deviceStrip, tip);
             Text = dev != null ? "Volume Mixer - " + dev.Name : "Volume Mixer";
             deviceStrip.AccessibleDescription = "Device volume";
-        }
-
-        void OnDevicePicked()
-        {
-            if (updatingDeviceBox) return;
-            DeviceInfo d = deviceBox.SelectedItem as DeviceInfo;
-            if (d == null) return;
-            try
-            {
-                mixer.Select(d.Id);
-                RefreshDeviceUi();
-                SyncStrips();
-                UpdateLevels();
-            }
-            catch (Exception ex) { Log.Write(ex); }
         }
 
         // Makes the channels match mixer.Groups: adds, removes, reorders, renames.
@@ -699,6 +736,7 @@ namespace BetterMixer
         ChannelStrip NewStrip(string key)
         {
             ChannelStrip s = new ChannelStrip(theme);
+            s.Rows = rowsLook;
             s.Tag = key;
             s.VolumeEdited += delegate
             {
@@ -753,55 +791,96 @@ namespace BetterMixer
             }
         }
 
-        // ---- the scrolling row of app channels ----
+        // ---- the scrolling row (or column) of app channels ----
 
         void LayoutStrips()
         {
-            int w = StripWidth;
-            int content = order.Count * w;
             int top = appsHeader.Bottom;
-            int view = appsCol.ClientSize.Width;
-            bool needBar = content > view && view > 0;
-            int barH = needBar ? SystemInformation.HorizontalScrollBarHeight : 0;
-            int h = Math.Max(0, appsCol.ClientSize.Height - top - barH);
-            Rectangle vr = new Rectangle(0, top, view, h);
-            if (viewport.Bounds != vr) viewport.Bounds = vr;
-            if (needBar) hbar.SetBounds(0, top + h, view, barH);
-            if (hbar.Visible != needBar) hbar.Visible = needBar;
+            int fullW = appsCol.ClientSize.Width, fullH = Math.Max(0, appsCol.ClientSize.Height - top);
+            if (rowsLook)
+            {
+                int rh = ChannelStrip.RowHeight();
+                int content = order.Count * rh;
+                bool needBar = content > fullH && fullH > 0;
+                int barW = needBar ? SystemInformation.VerticalScrollBarWidth : 0;
+                int w = Math.Max(0, fullW - barW);
+                Rectangle vr = new Rectangle(0, top, w, fullH);
+                if (viewport.Bounds != vr) viewport.Bounds = vr;
+                if (hbar.Visible) hbar.Visible = false;
+                if (needBar) vbar.SetBounds(w, top, barW, fullH);
+                if (vbar.Visible != needBar) vbar.Visible = needBar;
+                // The device's slider keeps in line with the apps' while the bar takes room beside them.
+                Padding pad = new Padding(0, 0, barW, 0);
+                if (deviceCol.Padding != pad) deviceCol.Padding = pad;
+                if (needBar)
+                {
+                    vbar.Minimum = 0;
+                    vbar.Maximum = content - 1;
+                    vbar.LargeChange = Math.Max(1, fullH);
+                    vbar.SmallChange = rh;
+                    int max = content - fullH;
+                    if (vbar.Value > max) vbar.Value = max;
+                }
+                int y0 = needBar ? -vbar.Value : 0;
+                for (int i = 0; i < order.Count; i++)
+                {
+                    Rectangle r = new Rectangle(0, y0 + i * rh, w, rh);
+                    if (order[i].Bounds != r) order[i].Bounds = r;
+                }
+                return;
+            }
+
+            int sw = StripWidth;
+            int contentW = order.Count * sw;
+            bool needH = contentW > fullW && fullW > 0;
+            int barH = needH ? SystemInformation.HorizontalScrollBarHeight : 0;
+            int h = Math.Max(0, fullH - barH);
+            Rectangle hr = new Rectangle(0, top, fullW, h);
+            if (viewport.Bounds != hr) viewport.Bounds = hr;
+            if (vbar.Visible) vbar.Visible = false;
+            if (needH) hbar.SetBounds(0, top + h, fullW, barH);
+            if (hbar.Visible != needH) hbar.Visible = needH;
             // The device's slider keeps level with the apps' while the bar takes room under them.
-            if (deviceCol.Padding.Bottom != barH) deviceCol.Padding = new Padding(0, 0, 0, barH);
-            if (needBar)
+            Padding hpad = new Padding(0, 0, 0, barH);
+            if (deviceCol.Padding != hpad) deviceCol.Padding = hpad;
+            if (needH)
             {
                 hbar.Minimum = 0;
-                hbar.Maximum = content - 1;
-                hbar.LargeChange = Math.Max(1, view);
-                hbar.SmallChange = w;
-                int max = content - view;
+                hbar.Maximum = contentW - 1;
+                hbar.LargeChange = Math.Max(1, fullW);
+                hbar.SmallChange = sw;
+                int max = contentW - fullW;
                 if (hbar.Value > max) hbar.Value = max;
             }
-            int x0 = needBar ? -hbar.Value : 0;
+            int x0 = needH ? -hbar.Value : 0;
             for (int i = 0; i < order.Count; i++)
             {
-                Rectangle r = new Rectangle(x0 + i * w, 0, w, h);
+                Rectangle r = new Rectangle(x0 + i * sw, 0, sw, h);
                 if (order[i].Bounds != r) order[i].Bounds = r;
             }
         }
 
-        void ScrollBy(int dx)
+        ScrollBar ActiveBar { get { return rowsLook ? (ScrollBar)vbar : hbar; } }
+        int ChannelStep { get { return rowsLook ? ChannelStrip.RowHeight() : StripWidth; } }
+
+        void ScrollBy(int d)
         {
-            if (!hbar.Visible) return;
-            int max = hbar.Maximum - hbar.LargeChange + 1;
-            hbar.Value = Math.Max(0, Math.Min(max, hbar.Value + dx));
+            ScrollBar b = ActiveBar;
+            if (!b.Visible) return;
+            int max = b.Maximum - b.LargeChange + 1;
+            b.Value = Math.Max(0, Math.Min(max, b.Value + d));
         }
 
         void ScrollIntoView(ChannelStrip s)
         {
-            if (!hbar.Visible) return;
+            ScrollBar b = ActiveBar;
+            if (!b.Visible) return;
             int i = order.IndexOf(s);
             if (i < 0) return;
-            int left = i * StripWidth, right = left + StripWidth, view = viewport.ClientSize.Width;
-            if (left < hbar.Value) ScrollBy(left - hbar.Value);
-            else if (right > hbar.Value + view) ScrollBy(right - (hbar.Value + view));
+            int step = ChannelStep, start = i * step, end = start + step;
+            int view = rowsLook ? viewport.ClientSize.Height : viewport.ClientSize.Width;
+            if (start < b.Value) ScrollBy(start - b.Value);
+            else if (end > b.Value + view) ScrollBy(end - (b.Value + view));
         }
 
         // The wheel always acts on what is under the pointer: a channel's level, or (with Shift,
@@ -817,14 +896,15 @@ namespace BetterMixer
             if (c == null || c.FindForm() != this) return false;
 
             ChannelStrip strip = c as ChannelStrip;
-            bool inApps = c == viewport || c == hbar || c == appsCol || c == appsHeader || (strip != null && strip != deviceStrip);
+            bool inApps = c == viewport || c == hbar || c == vbar || c == appsCol || c == appsHeader || (strip != null && strip != deviceStrip);
             bool shift = (Control.ModifierKeys & Keys.Shift) != 0;
 
             if (m.Msg == WM_MOUSEHWHEEL || (inApps && (shift || strip == null)))
             {
-                if (!inApps) return false;
-                int dir = m.Msg == WM_MOUSEHWHEEL ? 1 : -1;   // wheel up scrolls left; tilt right scrolls right
-                ScrollBy(dir * Math.Sign(delta) * StripWidth);
+                if (!inApps || (rowsLook && m.Msg == WM_MOUSEHWHEEL)) return false;
+                // Wheel up scrolls left (columns) or up (rows); tilting right scrolls right.
+                int dir = m.Msg == WM_MOUSEHWHEEL ? 1 : -1;
+                ScrollBy(dir * Math.Sign(delta) * ChannelStep);
                 return true;
             }
             if (strip != null)
@@ -833,6 +913,28 @@ namespace BetterMixer
                 return true;
             }
             return false;
+        }
+    }
+
+    // settings.txt in the data folder: "look=rows" or "look=columns". Missing means columns.
+    public static class Settings
+    {
+        static string FilePath { get { return Path.Combine(MixerForm.DataDir, "settings.txt"); } }
+
+        public static bool LoadRows()
+        {
+            try { return File.Exists(FilePath) && File.ReadAllText(FilePath).Trim() == "look=rows"; }
+            catch (Exception ex) { Log.Write(ex); return false; }
+        }
+
+        public static void SaveRows(bool rows)
+        {
+            try
+            {
+                Directory.CreateDirectory(MixerForm.DataDir);
+                File.WriteAllText(FilePath, "look=" + (rows ? "rows" : "columns") + Environment.NewLine);
+            }
+            catch (Exception ex) { Log.Write(ex); }
         }
     }
 

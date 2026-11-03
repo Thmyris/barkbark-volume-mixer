@@ -76,7 +76,7 @@ foreach ($pair in ($line -replace ' title=.*$', '') -split ' ') { $k, $v = $pair
 $title = if ($line -match 'title=(.*)$') { $Matches[1] } else { '' }
 Report ([int]$h['window_ms'] -ge 0 -and [int]$h['window_ms'] -le $startupBudgetMs) "real exe: window up within $startupBudgetMs ms when started with SndVol's arguments" "$($h['window_ms']) ms"
 Report ($title -like 'Volume Mixer*') 'real exe: window title' $title
-$wantHeight = [Math]::Round(470 * [int]$h['dpi'] / 96)
+$wantHeight = [Math]::Round(506 * [int]$h['dpi'] / 96)   # MixerForm.ColumnsHeight
 Report ([int]$h['height'] -eq $wantHeight) "real exe: window sized for the screen's DPI ($($h['dpi']))" "$($h['width'])x$($h['height']), height should be $wantHeight"
 Report ([int]$h['second_code'] -eq 0 -and [int]$h['second_exit_ms'] -ge 0 -and [int]$h['second_exit_ms'] -le $startupBudgetMs) 'real exe: a second start hands over to the first and exits' "code $($h['second_code']) after $($h['second_exit_ms']) ms"
 Report ([int]$h['windows'] -eq 1) 'real exe: still exactly one window' $h['windows']

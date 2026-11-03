@@ -110,6 +110,7 @@ static class MixerTests
             Step("second copy", TestShowMessage);
             Step("window size", TestWindowFits);
             Step("scrolling", TestScrolling);
+            Step("rows look", TestRowsLook);
             Step("latency", TestLatency);
             Step("meter", TestMeter);
             Step("sound", TestSound);
@@ -174,9 +175,20 @@ static class MixerTests
         string title = Ui(delegate { return form.Text; });
         string name = Ui(delegate { return form.Mixer.Device.Name; });
         Check("device", "window title names the device", title == "Volume Mixer - " + name, title);
-        int items = Ui(delegate { return form.DeviceBox.Items.Count; });
+        int items = Ui(delegate { return form.DeviceTiles.Count; });
         int devices = Independent.DeviceCount();
-        Check("device", "device list has every active output device", items == devices, items + " vs " + devices);
+        Check("device", "there is a device tile for every active output device", items == devices, items + " vs " + devices);
+        string marks = Ui(delegate
+        {
+            List<string> selected = new List<string>(), defaults = new List<string>();
+            foreach (DeviceTile t in form.DeviceTiles)
+            {
+                if (t.Selected) selected.Add(t.DeviceId);
+                if (t.IsDefault) defaults.Add(t.DeviceId);
+            }
+            return (selected.Count == 1 && selected[0] == form.Mixer.Device.Id) + " " + (defaults.Count == 1 && defaults[0] == form.Mixer.DefaultId);
+        });
+        Check("device", "the shown device's tile is marked, and the default device's tile says Default", marks == "True True", marks);
     }
 
     static void TestSystemSounds()
@@ -551,10 +563,11 @@ static class MixerTests
         if (other.Length == 0) { Info("only one output device; device switch skipped"); return; }
         int b = probePids["B"];
         string orderBefore = Ui(delegate { return Titles(); });
-        Ui(delegate { form.PickDevice(other); return 0; });
+        // As a click on its tile does.
+        Ui(delegate { foreach (DeviceTile t in form.DeviceTiles) if (t.DeviceId == other) t.Pick(); return 0; });
         string state = Ui(delegate
         {
-            return (form.Mixer.Device.Id == other) + " " + form.Mixer.FollowDefault + " " + (StripOf(b) == null) + " " +
+            return (form.Mixer.Device.Id == other && form.DeviceTiles.Exists(delegate(DeviceTile t) { return t.Selected && t.DeviceId == other; })) + " " + form.Mixer.FollowDefault + " " + (StripOf(b) == null) + " " +
                 form.Text.EndsWith(form.Mixer.Device.Name);
         });
         Check("device switch", "picking another device shows that device and its apps only", state == "True False True True", state);
@@ -773,6 +786,86 @@ static class MixerTests
         Check("window size", "a new app widens the window by one channel, keeping its centre; it narrows back when the app leaves",
             wide.Width == before.Width + sw && Math.Abs(c1 - c0) <= 1 && back.Width == before.Width,
             before.Width + " -> " + wide.Width + " -> " + back.Width + " (channel " + sw + "), centre " + c0 + " -> " + c1);
+    }
+
+    // The row look: switched by its button, every channel a row, the device's slider in line with
+    // the apps', mouse and keys along the row, scrolling down, the choice saved; then back.
+    static void TestRowsLook()
+    {
+        int pid = StartProbe("R", "BVM Row Probe", Guid.Empty);
+        long ms;
+        WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
+        Point centre = Ui(delegate { return new Point(form.Left + form.Width / 2, form.Top + form.Height / 2); });
+        Ui(delegate { form.LookSwitch.PerformClick(); return 0; });
+        try
+        {
+            string rows = Ui(delegate
+            {
+                int rh = ChannelStrip.RowHeight();
+                bool all = form.DeviceStrip.Rows, stacked = true;
+                List<ChannelStrip> s = form.Strips;
+                for (int i = 0; i < s.Count; i++)
+                {
+                    all &= s[i].Rows;
+                    stacked &= s[i].Height == rh && s[i].Top == s[0].Top + i * rh && s[i].Width == form.Viewport.ClientSize.Width;
+                }
+                Point c = new Point(form.Left + form.Width / 2, form.Top + form.Height / 2);
+                return form.RowsLook + " " + all + " " + stacked + " " + (Math.Abs(c.X - centre.X) <= 1 && Math.Abs(c.Y - centre.Y) <= 1);
+            });
+            Check("rows look", "the look button turns every channel into a row, one under the other, keeping the window's centre", rows == "True True True True", rows);
+
+            string ends = Ui(delegate
+            {
+                List<string> parts = new List<string>();
+                foreach (ChannelStrip s in new ChannelStrip[] { form.DeviceStrip, StripOf(pid) })
+                {
+                    Point a = form.PointToClient(s.PointToScreen(s.SliderPoint(0))), b = form.PointToClient(s.PointToScreen(s.SliderPoint(100)));
+                    parts.Add(a.X + "-" + b.X);
+                }
+                return string.Join(" ", parts.ToArray());
+            });
+            string[] e = ends.Split(' ');
+            Check("rows look", "the device's slider and the apps' sliders line up", e[0] == e[1], "device, app: " + ends);
+
+            IntPtr h = Ui(delegate { return StripOf(pid).Handle; });
+            Point p70 = Ui(delegate { return StripOf(pid).SliderPoint(70); });
+            PostMessage(h, WM_LBUTTONDOWN, new IntPtr(MK_LBUTTON), LParam(p70));
+            PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, LParam(p70));
+            bool clicked = WaitUntil(delegate { return Near(Independent.Volume(pid), 0.70f); }, 1000, out ms);
+            PostMessage(h, WM_KEYDOWN, new IntPtr(0x27), IntPtr.Zero);   // VK_RIGHT
+            bool right = WaitUntil(delegate { return Near(Independent.Volume(pid), 0.71f); }, 1000, out ms);
+            Check("rows look", "clicking a row's slider sets that level, and Right adds 1", clicked && right, Independent.Volume(pid).ToString(CultureInfo.InvariantCulture));
+
+            string saved = File.ReadAllText(Path.Combine(MixerForm.DataDir, "settings.txt")).Trim();
+            Check("rows look", "the choice is saved", saved == "look=rows", saved);
+
+            Size before = Ui(delegate { return form.Size; });
+            string scroll = Ui(delegate
+            {
+                form.Height = form.MinimumSize.Height;
+                bool bar = form.RowScrollBar.Visible;
+                form.RowScrollBar.Value = form.RowScrollBar.Maximum - form.RowScrollBar.LargeChange + 1;
+                List<ChannelStrip> s = form.Strips;
+                ChannelStrip last = s[s.Count - 1];
+                return bar + " " + (last.Bottom <= form.Viewport.ClientSize.Height + 1 && last.Top >= 0);
+            });
+            Check("rows look", "a short window scrolls down, and the last row can be reached", scroll == "True True", scroll);
+            Ui(delegate { form.RowScrollBar.Value = 0; form.Size = before; return 0; });
+            SaveSnapshot("snapshot-rows.png");
+        }
+        finally
+        {
+            Ui(delegate { form.SetLook(false); return 0; });
+            StopProbe("R");
+        }
+        string back = Ui(delegate
+        {
+            bool cols = !form.DeviceStrip.Rows;
+            foreach (ChannelStrip s in form.Strips) cols &= !s.Rows;
+            return form.RowsLook + " " + cols;
+        });
+        string savedBack = File.ReadAllText(Path.Combine(MixerForm.DataDir, "settings.txt")).Trim();
+        Check("rows look", "switching back gives columns again, and saves that", back == "False True" && savedBack == "look=columns", back + ", " + savedBack);
     }
 
     static void TestScrolling()
