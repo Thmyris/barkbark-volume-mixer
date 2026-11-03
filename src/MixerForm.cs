@@ -1,6 +1,7 @@
 // The mixer window: output device picker on top, the device's own channel on the left, one
 // channel per app on the right (scrolling sideways when they do not fit).
 using System;
+using BarkBark;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -639,7 +640,7 @@ namespace BetterMixer
             }
             updateBusy = true;
             tray.Text = "Downloading version " + r.Version + "...";
-            string folder = Path.Combine(Path.GetTempPath(), "BetterVolumeMixer-update");
+            string folder = Updater.UpdateFolder;
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 MethodInvoker done;
@@ -648,13 +649,7 @@ namespace BetterMixer
                     if (Directory.Exists(folder)) Directory.Delete(folder, true);
                     string path = Updater.Download(a, folder, null);
                     string newExe = null;
-                    if (!installed)
-                    {
-                        string staging = Path.Combine(folder, "new");
-                        System.IO.Compression.ZipFile.ExtractToDirectory(path, staging);
-                        newExe = Path.Combine(staging, "BetterVolumeMixer", Updater.ExeName);
-                        if (!File.Exists(newExe)) throw new IOException(name + " has no BetterVolumeMixer\\" + Updater.ExeName + " in it.");
-                    }
+                    if (!installed) newExe = Updater.UnpackPortable(path, Path.Combine(folder, "new"));
                     done = delegate { InstallUpdate(r, folder, installed ? path : null, newExe); };
                 }
                 catch (Exception ex)

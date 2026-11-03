@@ -140,7 +140,7 @@ making a running copy exit. Pictures of the window and the tray menu land in `te
 | `src\Theme.cs` | dark/light colors, accent, dark title bar and controls |
 | `tools\make_icon.py` | draws `assets\app.ico` and `docs\logo.png` (needs Pillow and the BarkBark suite assets) |
 | `src\Program.cs` | entry point and single-copy hand-over |
-| `src\Updater.cs`, `src\UpdateDialog.cs` | updates from the GitHub releases |
+| `src\BarkBarkUpdater.cs`, `src\UpdateDialog.cs` | updates from the GitHub releases (the first is the BarkBark suite's `apps\updater\BarkBarkUpdater.cs`, copied as it is) |
 | `release\make_release.bat` | builds the portable zip and the installer, and publishes a release |
 | `release\installer.iss` | the Inno Setup installer |
 | `docs\DECISIONS.md` | the design decisions, with reasons |

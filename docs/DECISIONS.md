@@ -102,6 +102,10 @@ you disagree.
       (`gh auth token`), so updates work on a computer signed in to `gh` with access to the repo,
       like yours. Anyone else gets no updates until the repository (or a public copy of its
       releases) is public.
+    - The update code is the BarkBark suite's shared one (`apps\updater\BarkBarkUpdater.cs` in the
+      suite assets, copied to `src\BarkBarkUpdater.cs` unchanged); `src\App.cs` names the app,
+      its version, repository and file names to it with `BarkBark.*` assembly attributes. The
+      suite's `apps\README.md` is the standard other BarkBark apps follow.
     - A copy in the source tree (`bin` next to `src`) never looks by itself; "Check for updates"
       there says to use git and `build.ps1`.
     - Tested against a stand-in for GitHub on 127.0.0.1 that answers like the private repo: the

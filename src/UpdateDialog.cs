@@ -1,6 +1,7 @@
 // The update offer: the new version, what's new in it, "Update now", "Later", "Skip this version",
 // and the switch for the daily check. In the app's dark or light colors.
 using System;
+using BarkBark;
 using System.Drawing;
 using System.Windows.Forms;
 

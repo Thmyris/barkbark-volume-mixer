@@ -7,6 +7,7 @@
 // sound. Real apps' levels are only read, never changed. The device level is changed by one step
 // and put back at once. Results go to <out dir>\results.txt; the exit code is the failure count.
 using System;
+using BarkBark;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;

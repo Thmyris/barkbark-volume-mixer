@@ -1,12 +1,25 @@
-// Updates from the app's releases on GitHub, as BBVideoCutter does: the latest release is looked
-// up (once a day from the tray, or from "Check for updates"), and a newer one is installed only
-// when asked to. An installed copy downloads the installer and runs it silently; a portable copy
-// downloads the zip and swaps its exe. Either way a hidden PowerShell helper waits for the mixer
-// to close, does the work, and starts it again.
+// The BarkBark suite's update system for a C# (.NET Framework 4.5+) desktop app, as in
+// BarkBark Better Volume Mixer and (in Python) BBVideoCutter. Copy this file into the app as it
+// is; see apps/README.md in the BarkBark suite assets for the whole standard.
 //
-// The repository is private: GitHub answers an anonymous request for its releases with "not
-// found", so the lookup and the download then go again with the token of the GitHub CLI
-// ("gh auth token"), which works on a machine signed in to it.
+// It looks up the latest release of the app's GitHub repository, and installs a newer one only
+// when the app asks it to: an installed copy (Inno Setup's unins000.exe next to the exe) downloads
+// <Short>-Setup.exe and runs it silently; a portable copy downloads <Short>-Portable.zip and swaps
+// its exe. Either way a PowerShell helper with a small progress window waits for the app to
+// close, does the work, and starts the app again.
+//
+// A private repository answers an anonymous request with "not found", so the lookup and the
+// download then go again with the GitHub CLI's token ("gh auth token"), which works on a machine
+// signed in to it.
+//
+// The app names itself with four attributes in any of its files (no other setup):
+//   [assembly: System.Reflection.AssemblyMetadata("BarkBark.Name", "BarkBark Example")]
+//   [assembly: System.Reflection.AssemblyMetadata("BarkBark.Version", "1.0")]
+//   [assembly: System.Reflection.AssemblyMetadata("BarkBark.Repo", "Thmyris/example")]
+//   [assembly: System.Reflection.AssemblyMetadata("BarkBark.Short", "Example")]
+// Short names the files: Example.exe, Example-Setup.exe, Example-Portable.zip (holding an Example
+// folder with the exe). The build needs /r:System.Web.Extensions.dll, and an app that unpacks the
+// zip with UnpackPortable also /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -14,21 +27,25 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace BetterMixer
+namespace BarkBark
 {
     public static class Updater
     {
-        public const string Repo = "Thmyris/better-volume-mixer";
-        public const string SetupAsset = "BetterVolumeMixer-Setup.exe";
-        public const string PortableAsset = "BetterVolumeMixer-Portable.zip";
-        public const string ExeName = "BetterVolumeMixer.exe";
+        // The app's own, from its BarkBark.* assembly attributes (see the top of this file).
+        public static readonly string AppName = Meta("BarkBark.Name"), Version = Meta("BarkBark.Version"),
+                                      Repo = Meta("BarkBark.Repo"), Short = Meta("BarkBark.Short");
+        public static readonly string SetupAsset = Short + "-Setup.exe", PortableAsset = Short + "-Portable.zip", ExeName = Short + ".exe";
+        // How often an app looks by itself (the standard: once a day, while it runs).
         public static readonly TimeSpan CheckEvery = TimeSpan.FromHours(24);
+        // Where downloads and the helper go.
+        public static string UpdateFolder { get { return Path.Combine(Path.GetTempPath(), Short + "-update"); } }
 
-        // The API's address; the tests point it at a local server (BETTERVOLUMEMIXER_UPDATE_API).
-        public static string ApiBase = Environment.GetEnvironmentVariable("BETTERVOLUMEMIXER_UPDATE_API") ?? "https://api.github.com";
+        // The API's address; tests point it at a local server (or set BARKBARK_UPDATE_API).
+        public static string ApiBase = Environment.GetEnvironmentVariable("BARKBARK_UPDATE_API") ?? "https://api.github.com";
         // Where a token comes from when GitHub wants one; the tests replace it.
         public static Func<string> TokenSource = GhToken;
         static string token;   // once one was needed, for the download too
@@ -94,6 +111,22 @@ namespace BetterMixer
             return r;
         }
 
+        static string Meta(string key)
+        {
+            foreach (AssemblyMetadataAttribute a in typeof(Updater).Assembly.GetCustomAttributes(typeof(AssemblyMetadataAttribute), false))
+                if (a.Key == key && !string.IsNullOrEmpty(a.Value)) return a.Value;
+            throw new InvalidOperationException("The app has no [assembly: AssemblyMetadata(\"" + key + "\", ...)]; see BarkBarkUpdater.cs.");
+        }
+
+        // Unpacks a downloaded portable zip into folder and returns its exe (<Short>\<Short>.exe).
+        public static string UnpackPortable(string zip, string folder)
+        {
+            System.IO.Compression.ZipFile.ExtractToDirectory(zip, folder);
+            string exe = Path.Combine(folder, Short, ExeName);
+            if (!File.Exists(exe)) throw new IOException(Path.GetFileName(zip) + " has no " + Short + "\\" + ExeName + " in it.");
+            return exe;
+        }
+
         static string Str(Dictionary<string, object> d, string key)
         {
             object v;
@@ -131,7 +164,7 @@ namespace BetterMixer
         // The installer's copy has Inno Setup's uninstaller next to it; a portable copy has none.
         public static bool Installed(string appDir) { return File.Exists(Path.Combine(appDir, "unins000.exe")); }
 
-        // A copy in the source tree (bin next to src): updated with git and build.ps1, not by itself.
+        // A copy in its source tree (bin next to src and build.ps1): updated with git, not by itself.
         public static bool InSourceTree(string appDir)
         {
             string up = Path.GetDirectoryName(appDir.TrimEnd('\\'));
@@ -178,7 +211,7 @@ namespace BetterMixer
         static HttpWebRequest Request(string url, string auth)
         {
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = "BetterVolumeMixer/" + App.Version;
+            req.UserAgent = Short + "/" + Version;
             req.Timeout = 30000;
             req.ReadWriteTimeout = 30000;
             if (!string.IsNullOrEmpty(auth)) req.Headers["Authorization"] = "Bearer " + auth;
@@ -207,8 +240,8 @@ namespace BetterMixer
 
         static string Ps(string s) { return "'" + (s ?? "").Replace("'", "''") + "'"; }
 
-        // PowerShell that waits for the mixer (pid) to exit, then runs the installer setup silently
-        // (it starts the mixer again itself: /RELAUNCH=1), or puts newExe in place of the portable
+        // PowerShell that waits for the app (pid) to exit, then runs the installer setup silently
+        // (it starts the app again itself: /RELAUNCH=1), or puts newExe in place of the portable
         // copy's exe in appDir (the old one back if that fails) and starts it. A small window shows
         // it working; visible=false makes it transparent (tests), relaunch=false skips the start.
         public static string HelperScript(int pid, string appDir, string setup, string newExe, string version, bool relaunch, bool visible)
@@ -220,7 +253,7 @@ namespace BetterMixer
             s.AppendLine("    Add-Type -AssemblyName System.Windows.Forms, System.Drawing");
             s.AppendLine("    Add-Type -Name Win -Namespace BVM -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindow(System.IntPtr h, int n);'");
             s.AppendLine("    $form = New-Object System.Windows.Forms.Form");
-            s.AppendLine("    $form.Text = " + Ps(App.Name));
+            s.AppendLine("    $form.Text = " + Ps(AppName));
             s.AppendLine("    $form.FormBorderStyle = 'FixedDialog'");
             s.AppendLine("    $form.ControlBox = $false");
             s.AppendLine("    $form.StartPosition = 'CenterScreen'");
@@ -228,7 +261,7 @@ namespace BetterMixer
             s.AppendLine("    $form.Opacity = " + (visible ? "1" : "0"));
             s.AppendLine("    $label = New-Object System.Windows.Forms.Label");
             s.AppendLine("    $label.SetBounds(16, 16, 348, 22)");
-            s.AppendLine("    $label.Text = 'Waiting for the mixer to close...'");
+            s.AppendLine("    $label.Text = 'Waiting for the app to close...'");
             s.AppendLine("    $bar = New-Object System.Windows.Forms.ProgressBar");
             s.AppendLine("    $bar.SetBounds(16, 48, 348, 24)");
             s.AppendLine("    $bar.Style = 'Marquee'");
@@ -262,13 +295,13 @@ namespace BetterMixer
             s.AppendLine("    if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath $exe)) { Rename-Item -LiteralPath $old -NewName (Split-Path -Leaf $exe) }");
             s.AppendLine("}");
             s.AppendLine("Remove-Item -LiteralPath " + Ps(Path.GetDirectoryName(Path.GetDirectoryName(newExe))) + " -Recurse -Force -ErrorAction SilentlyContinue");
-            if (relaunch) s.AppendLine("Say 'Starting the mixer...'; Start-Process -FilePath $exe");
+            if (relaunch) s.AppendLine("Say 'Starting the app...'; Start-Process -FilePath $exe");
             s.AppendLine("Done");
             return s.ToString();
         }
 
-        // Starts the helper with no window, out of any job the mixer runs in (which could end it
-        // with the mixer).
+        // Starts the helper with no window, out of any job the app runs in (which could end it
+        // with the app).
         public static void LaunchHelper(string script)
         {
             string cmd = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"";
