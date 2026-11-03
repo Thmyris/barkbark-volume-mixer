@@ -1,4 +1,4 @@
-# Better Volume Mixer
+# BarkBark Better Volume Mixer
 
 A replacement for the Windows 10 Volume Mixer (`SndVol.exe`). Same job, same place it opens from,
 without the stale sliders, the missing apps and the sliders that move when you touch another.

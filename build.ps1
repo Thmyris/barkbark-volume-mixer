@@ -9,7 +9,7 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $bin = Join-Path $root 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
 
-$app = @('CoreAudio.cs', 'AppInfo.cs', 'Mixer.cs', 'Theme.cs', 'ChannelStrip.cs', 'TopBar.cs', 'Startup.cs', 'Settings.cs', 'DeviceGain.cs', 'MixerForm.cs') |
+$app = @('App.cs', 'CoreAudio.cs', 'AppInfo.cs', 'Mixer.cs', 'Theme.cs', 'ChannelStrip.cs', 'TopBar.cs', 'Startup.cs', 'Settings.cs', 'DeviceGain.cs', 'MixerForm.cs') |
     ForEach-Object { Join-Path $root "src\$_" }
 $refs = @('/r:System.Drawing.dll', '/r:System.Windows.Forms.dll')
 

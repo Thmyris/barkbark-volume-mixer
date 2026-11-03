@@ -66,6 +66,13 @@ you disagree.
    - `build.ps1` renames a locked `bin\BetterVolumeMixer.exe` (a copy you are running) to
      `BetterVolumeMixer.old-<time>.exe` instead of failing or closing your copy.
 
+20. **The name is BarkBark Better Volume Mixer** (at your request, 2026-11-03), version 1.0. It
+    shows in the window title, the tray tooltip, Task Manager and the installer. Both live in
+    `src\App.cs`. The internal names stay `BetterVolumeMixer`: the exe file, the data folder
+    (`%LOCALAPPDATA%\BetterVolumeMixer`, with your settings), the startup entry, the single-copy
+    lock and the exit event. So your settings, "Start with Windows" and the SndVol.exe redirect
+    keep working, and `install.ps1` still finds its own redirect.
+
 ## Technology
 
 4. **C# WinForms on .NET Framework 4.8, built with the `csc.exe` that ships with Windows.** This

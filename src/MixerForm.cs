@@ -94,7 +94,7 @@ namespace BetterMixer
             SuspendLayout();
             AutoScaleMode = AutoScaleMode.None;
             Font = SystemFonts.MessageBoxFont;
-            Text = "Volume Mixer";
+            Text = App.Name;
             StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
             try { Icon = Icon.ExtractAssociatedIcon(Path.Combine(Environment.SystemDirectory, "SndVol.exe")); } catch { }
@@ -642,7 +642,7 @@ namespace BetterMixer
             trayMenu.ShowCheckMargin = true;
             trayMenu.Opening += delegate { UpdateTrayMenu(); };
             tray.ContextMenuStrip = trayMenu;
-            tray.Text = "Volume Mixer";
+            tray.Text = App.Name;
             int size = SystemInformation.SmallIconSize.Width;
             tray.Icon = IconCache.LoadIcon(Path.Combine(Environment.SystemDirectory, "SndVol.exe"), 0, size) ?? SystemIcons.Application;
             // Clicking the tray icon makes the taskbar the foreground window before the click
@@ -837,7 +837,7 @@ namespace BetterMixer
             string tip = dev == null ? "No output device is connected"
                 : mixer.MasterLocked ? dev.Name + "\nThe device's own volume is on its dial. This slider is the mixer's volume for it." : dev.Name;
             SetTip(deviceStrip, tip);
-            Text = dev != null ? "Volume Mixer - " + dev.Name : "Volume Mixer";
+            Text = dev != null ? App.Name + " - " + dev.Name : App.Name;
             deviceStrip.AccessibleDescription = "Device volume";
         }
 

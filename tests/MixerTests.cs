@@ -182,7 +182,7 @@ static class MixerTests
             pct + "/" + m + " vs " + master + "/" + mute);
         string title = Ui(delegate { return form.Text; });
         string name = Ui(delegate { return form.Mixer.Device.Name; });
-        Check("device", "window title names the device", title == "Volume Mixer - " + name, title);
+        Check("device", "window title names the device", title == App.Name + " - " + name, title);
         int items = Ui(delegate { return form.DeviceTiles.Count; });
         int devices = Independent.DeviceCount();
         Check("device", "there is a device tile for every active output device", items == devices, items + " vs " + devices);
@@ -668,7 +668,7 @@ static class MixerTests
             return form.Tray.Text + " | " + string.Join(", ", items.ToArray()) + " | icon " +
                 (form.Tray.Icon != null ? form.Tray.Icon.Width + "px" : "none") + " | on the taskbar " + form.Tray.Visible;
         });
-        string want = "Volume Mixer | Open Volume Mixer, Start with Windows, -, Exit | icon " + SystemInformation.SmallIconSize.Width + "px | on the taskbar False";
+        string want = App.Name + " | Open Volume Mixer, Start with Windows, -, Exit | icon " + SystemInformation.SmallIconSize.Width + "px | on the taskbar False";
         Check("tray", "tray icon and its menu are ready (the test's own icon stays off your taskbar)", setup == want, setup);
 
         long ms;
