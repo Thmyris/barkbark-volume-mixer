@@ -102,9 +102,17 @@ you disagree.
 10. **Order.** System Sounds first, then apps in the order they first appeared. New apps go to
     the end. The order is kept when you switch devices and back.
 
-11. **The device tiles pick which device you see; they do not change the Windows default** (the
-    same as SndVol). The mixer follows the default device until you pick another one. Picking the
-    default again makes it follow the default again.
+11. **Clicking a device tile makes it the Windows default and shows it** (changed at your request,
+    2026-11-03: "that's what clicking icons is supposed to do", as in the taskbar's device list;
+    before, a click only showed the device, as SndVol's dropdown does). The mixer follows the
+    default device.
+    - Windows has no documented call for this. The mixer uses `IPolicyConfig`
+      (`CPolicyConfigClient`), the interface the Sound control panel's "Set Default" uses, as tools
+      like SoundSwitch do. Like "Set Default", it sets the default for the console and multimedia
+      roles. The default communications device is left as it is.
+    - If Windows refuses, the click only shows that device, and the refusal goes to `errors.log`.
+    - Not tested for real: the tests record the request instead of sending it, so your default
+      never changed during a test run. They do check that Windows hands out the interface.
     - At your request (2026-11-03) the dropdown became a row of tiles: each device's icon and its
       short name (Windows' description, such as "Speakers"), with "Default" under the default
       device and an accent bar under the one shown. The full name is in the tooltip. Tiles are
@@ -239,8 +247,8 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - names by role: probes posing as an audio service and as a voice process get "(sounds)" and
   "(voice)", a plain one keeps its name; on your machine Discord reads "Discord (sounds)" and
   "Discord (voice)";
-- the device tiles: one per device, the shown one and the default one marked, a tile pick
-  switching the device;
+- the device tiles: one per device, the shown one and the default one marked; a click asking
+  Windows to make that device the default (recorded, not sent) and showing it;
 - the row look: switched by its button with the centre kept, every channel a row, the device's
   slider in line with the apps', clicking and Right on a row's slider, scrolling down to the last
   row, the choice saved, and switching back (`tests\out\snapshot-rows.png`);

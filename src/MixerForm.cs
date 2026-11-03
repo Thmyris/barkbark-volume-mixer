@@ -194,7 +194,25 @@ namespace BetterMixer
             UpdateLevels();
         }
 
-        // The same as clicking the device's tile.
+        // Sets the Windows default output device. The tests replace it, so they never change the
+        // user's real default.
+        internal static Func<string, bool> SetDefaultDevice = CoreAudio.SetDefaultDevice;
+
+        // A click on a device tile: that device becomes the Windows default, as in the taskbar's
+        // device list, and is shown. When Windows refuses, it is only shown.
+        internal void TilePicked(string id)
+        {
+            if (mixer.Find(id) == null) return;
+            if (id != mixer.DefaultId)
+            {
+                if (SetDefaultDevice(id))
+                    try { mixer.PollDevices(); } catch (Exception ex) { Log.Write(ex); }   // reads the new default
+                else Log.Write(new InvalidOperationException("Windows did not make " + id + " the default device"));
+            }
+            PickDevice(id);
+        }
+
+        // Shows a device without changing the Windows default.
         internal void PickDevice(string id)
         {
             if (mixer.Find(id) == null) return;
@@ -718,7 +736,7 @@ namespace BetterMixer
             while (tiles.Count < mixer.Devices.Count)
             {
                 DeviceTile t = new DeviceTile(theme);
-                t.Picked += delegate { PickDevice(t.DeviceId); };
+                t.Picked += delegate { TilePicked(t.DeviceId); };
                 t.ContextMenuStrip = DeviceMenu(delegate { return t.DeviceId; });
                 t.TabIndex = tiles.Count;
                 topBar.Controls.Add(t);

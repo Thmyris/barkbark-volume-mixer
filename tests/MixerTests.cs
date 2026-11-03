@@ -46,6 +46,7 @@ static class MixerTests
     // "Start with Windows" writes here in tests, never to the real Run key.
     const string ScratchKey = @"Software\BetterVolumeMixerTest";
     static string realStartupBefore;
+    static readonly List<string> defaultRequests = new List<string>();   // devices a tile click asked to make the default
     // Part of the name of the one output device the meter test may play sound on; null = no sound.
     static string soundDevice;
 
@@ -62,6 +63,8 @@ static class MixerTests
         MixerForm.TestMode = true;
         MixerForm.DataDir = Path.Combine(outDir, "data");
         realStartupBefore = RealStartup();
+        // A tile click would make its device the Windows default; the tests record it instead.
+        MixerForm.SetDefaultDevice = delegate(string id) { lock (defaultRequests) defaultRequests.Add(id); return true; };
         Startup.RunKey = ScratchKey + @"\Run";
         Startup.ApprovedKey = ScratchKey + @"\Approved";
         Application.EnableVisualStyles();
@@ -590,7 +593,18 @@ static class MixerTests
         if (other.Length == 0) { Info("only one output device; device switch skipped"); return; }
         int b = probePids["B"];
         string orderBefore = Ui(delegate { return Titles(); });
-        // As a click on its tile does.
+        // As a click on its tile does. The click asks Windows to make it the default; the test only
+        // records that (MixerForm.SetDefaultDevice), so the real default stays and the device is
+        // shown as a picked, non-default one.
+        lock (defaultRequests) defaultRequests.Clear();
+        Ui(delegate { foreach (DeviceTile t in form.DeviceTiles) if (t.DeviceId == other) t.Pick(); return 0; });
+        string asked = string.Join(", ", defaultRequests.ToArray());
+        Check("device switch", "clicking a device's tile asks Windows to make it the default", asked == other, asked);
+        IPolicyConfig pc = CoreAudio.PolicyConfig();
+        Check("device switch", "Windows hands out the interface the Sound control panel sets the default with", pc != null, "");
+        CoreAudio.Release(pc);
+        Ui(delegate { foreach (DeviceTile t in form.DeviceTiles) if (t.DeviceId == def) t.Pick(); return 0; });
+        Check("device switch", "clicking the default device's tile asks for nothing", defaultRequests.Count == 1, string.Join(", ", defaultRequests.ToArray()));
         Ui(delegate { foreach (DeviceTile t in form.DeviceTiles) if (t.DeviceId == other) t.Pick(); return 0; });
         string state = Ui(delegate
         {

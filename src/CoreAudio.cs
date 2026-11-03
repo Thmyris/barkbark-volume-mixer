@@ -145,6 +145,28 @@ namespace BetterMixer
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     public class MMDeviceEnumeratorComObject { }
 
+    // Undocumented: what the Sound control panel's "Set Default" uses. The IID is the one Windows 7
+    // to 11 answer to. Only SetDefaultEndpoint is called; the methods before it hold its place.
+    [ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string id, out IntPtr format);
+        [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, int isDefault, out IntPtr format);
+        [PreserveSig] int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id);
+        [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr endpointFormat, IntPtr mixFormat);
+        [PreserveSig] int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string id, int isDefault, out long defaultPeriod, out long minimumPeriod);
+        [PreserveSig] int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr period);
+        [PreserveSig] int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);
+        [PreserveSig] int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);
+        [PreserveSig] int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr key, IntPtr value);
+        [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr key, IntPtr value);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+        [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string id, int visible);
+    }
+
+    [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")]
+    public class PolicyConfigComObject { }
+
     public static class CoreAudio
     {
         public const int eRender = 0;
@@ -210,6 +232,25 @@ namespace BetterMixer
             g = Guid.Empty;
             int open = s.LastIndexOf('{');
             return open >= 0 && s.EndsWith("}", StringComparison.Ordinal) && Guid.TryParse(s.Substring(open), out g);
+        }
+
+        // Makes the device the Windows default for playback, as "Set Default" in the Sound control
+        // panel does: for the console and multimedia roles. The communications default is left as
+        // it is. False when Windows refuses or the interface is missing.
+        public static bool SetDefaultDevice(string id)
+        {
+            IPolicyConfig pc = PolicyConfig();
+            if (pc == null) return false;
+            try { return pc.SetDefaultEndpoint(id, 0) == 0 && pc.SetDefaultEndpoint(id, 1) == 0; }   // eConsole, eMultimedia
+            catch (Exception) { return false; }
+            finally { Release(pc); }
+        }
+
+        // The interface, or null. The caller releases it.
+        public static IPolicyConfig PolicyConfig()
+        {
+            try { return new PolicyConfigComObject() as IPolicyConfig; }
+            catch (Exception) { return null; }
         }
 
         // The id of the default output device, or "" when there is none.

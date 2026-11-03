@@ -6,8 +6,8 @@ without the stale sliders, the missing apps and the sliders that move when you t
 
 ## What it does
 
-- A row of output devices across the top: click one to see its apps. The shown one is underlined,
-  and the Windows default says "Default". It follows the default device until you pick another one.
+- A row of output devices across the top: click one to make it the Windows default and see its
+  apps. The shown one is underlined, and the Windows default says "Default".
 - The device's level, mute and peak meter, then one channel per app.
 - Two looks, switched with the button at the top right: columns (vertical sliders side by side,
   scrolling sideways) or rows (one app per line with a horizontal slider, scrolling down). The
