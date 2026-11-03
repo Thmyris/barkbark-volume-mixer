@@ -1,9 +1,9 @@
-// One vertical channel: icon, name, volume slider with a peak meter beside it, the level in
-// percent, and a mute button.
+/// One channel: icon, name, volume slider with a peak meter beside it, the level in percent, and
+// a mute button. Drawn as a column (the default) or as a row (Rows).
 //
 // Mouse: click or drag on the slider sets the level, the wheel moves it 2 per notch, the button
-// mutes. Keyboard (when focused): Up/Down 1, PageUp/PageDown 10, Home 100, End 0, Space or M mute,
-// Left/Right move to the neighbouring channel.
+// mutes. Keyboard (when focused): the arrows along the slider 1, PageUp/PageDown 10, Home 100,
+// End 0, Space or M mute; the other arrows move to the neighbouring channel.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -26,6 +26,7 @@ namespace BetterMixer
         float shownPeak;                    // 0-1 on the meter's dB scale, with fall-off
         bool dragging, pressingMute, hoverMute, hover;
         bool levelLocked;
+        bool rows;                          // the row-by-row look (see Rows)
         int wheelRest;
         string fitTitle;                    // the title and width the word check below was made for
         int fitWidth;
@@ -138,11 +139,29 @@ namespace BetterMixer
         }
 
         // ---- layout ----
+        // Columns (the default): icon and name on top, a vertical slider with its meter beside it,
+        // the number and the mute button at the bottom. Rows: one line of icon, name, horizontal
+        // slider with its meter under it, the number and the mute button.
+
+        public bool Rows
+        {
+            get { return rows; }
+            set
+            {
+                if (value == rows) return;
+                rows = value;
+                fitTitle = null;
+                Invalidate();
+            }
+        }
+
+        public static int RowHeight() { return (int)Math.Round(56 * Dpi.Scale); }
 
         Rectangle IconRect()
         {
             int size = IconSize();
-            return new Rectangle((Width - size) / 2, Px(10), size, size);
+            return rows ? new Rectangle(Px(10), (Height - size) / 2, size, size)
+                        : new Rectangle((Width - size) / 2, Px(10), size, size);
         }
 
         public static int IconSize() { return (int)Math.Round(32 * Dpi.Scale); }
@@ -150,6 +169,7 @@ namespace BetterMixer
         Rectangle TitleRect()
         {
             Rectangle ic = IconRect();
+            if (rows) return new Rectangle(ic.Right + Px(10), 0, Px(150), Height);
             int lineH = Font.Height;
             return new Rectangle(Px(4), ic.Bottom + Px(6), Width - Px(8), lineH * 2);
         }
@@ -157,64 +177,82 @@ namespace BetterMixer
         Rectangle MuteRect()
         {
             int size = Px(32);
-            return new Rectangle((Width - size) / 2, Height - Px(8) - size, size, size);
+            return rows ? new Rectangle(Width - Px(8) - size, (Height - size) / 2, size, size)
+                        : new Rectangle((Width - size) / 2, Height - Px(8) - size, size, size);
         }
 
         Rectangle PercentRect()
         {
             Rectangle m = MuteRect();
+            if (rows) return new Rectangle(m.Left - Px(4) - Px(36), 0, Px(36), Height);
             int h = Font.Height;
             return new Rectangle(0, m.Top - Px(4) - h, Width, h);
         }
 
-        // The area the slider thumb travels in, including half a thumb above and below the track.
-        Rectangle SliderArea()
+        int ThumbSize { get { return Px(16); } }
+
+        // Where the track starts (0%) and ends (100%) along the slider, and where it sits across it.
+        int TrackStart
         {
-            int top = TitleRect().Bottom + Px(8);
-            int bottom = PercentRect().Top - Px(6);
-            if (bottom < top + Px(20)) bottom = top + Px(20);
-            return new Rectangle(0, top, Width, bottom - top);
+            get
+            {
+                if (rows) return TitleRect().Right + Px(12) + ThumbSize / 2;
+                return Math.Max(SliderTop + Px(20), PercentRect().Top - Px(6)) - ThumbSize / 2;
+            }
         }
 
-        int ThumbSize { get { return Px(16); } }
-        int TrackX { get { return Width / 2 - Px(6); } }    // centre of the track
-        int TrackTop { get { return SliderArea().Top + ThumbSize / 2; } }
-        int TrackBottom { get { return SliderArea().Bottom - ThumbSize / 2; } }
+        int TrackEnd
+        {
+            get
+            {
+                if (rows) return Math.Max(TrackStart + Px(20), PercentRect().Left - Px(8) - ThumbSize / 2);
+                return SliderTop + ThumbSize / 2;
+            }
+        }
 
+        int SliderTop { get { return TitleRect().Bottom + Px(8); } }
+        int TrackAcross { get { return rows ? Height / 2 - Px(3) : Width / 2 - Px(6); } }   // the track's centre line
+        int TrackLength { get { return Math.Max(1, Math.Abs(TrackEnd - TrackStart)); } }
+
+        // Columns: a column beside the track. Rows: a strip under the track.
         public Rectangle MeterRect()
         {
-            int w = Px(6);
-            int x = TrackX + Px(10);
-            return new Rectangle(x, TrackTop, w, Math.Max(1, TrackBottom - TrackTop));
+            int a = Math.Min(TrackStart, TrackEnd);
+            if (rows) return new Rectangle(a, TrackAcross + Px(8), TrackLength, Px(6));
+            return new Rectangle(TrackAcross + Px(10), a, Px(6), TrackLength);
         }
 
-        // The meter is a column of segments, so it cannot be taken for a second slider track.
+        // The meter is a line of segments, so it cannot be taken for a second slider track.
         int SegmentHeight { get { return Math.Max(2, Px(3)); } }
         int SegmentGap { get { return Math.Max(1, Px(2)); } }
-        public int MeterSegments { get { return Math.Max(1, (MeterRect().Height + SegmentGap) / (SegmentHeight + SegmentGap)); } }
+        public int MeterSegments { get { return Math.Max(1, (TrackLength + SegmentGap) / (SegmentHeight + SegmentGap)); } }
         public int LitSegments { get { return (int)Math.Round(MeterSegments * shownPeak); } }
 
-        public int YForPercent(int pct)
+        // The thumb's position along the slider for a level.
+        int PosForPercent(int pct)
         {
-            int len = Math.Max(1, TrackBottom - TrackTop);
-            return TrackBottom - (int)Math.Round(len * pct / 100.0);
+            return TrackStart + (int)Math.Round((TrackEnd - TrackStart) * pct / 100.0);
         }
 
-        public int PercentAtY(int y)
+        public int PercentAt(Point p)
         {
-            int len = Math.Max(1, TrackBottom - TrackTop);
-            double v = (TrackBottom - y) / (double)len;
+            double v = ((rows ? p.X : p.Y) - TrackStart) / (double)(TrackEnd - TrackStart);
             return Math.Max(0, Math.Min(100, (int)Math.Round(v * 100)));
         }
 
-        public Point SliderPoint(int pct) { return new Point(TrackX, YForPercent(pct)); }
+        public Point SliderPoint(int pct)
+        {
+            return rows ? new Point(PosForPercent(pct), TrackAcross) : new Point(TrackAcross, PosForPercent(pct));
+        }
+
         public Point MuteButtonCenter() { Rectangle r = MuteRect(); return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
 
         bool OnSlider(Point p)
         {
-            Rectangle area = SliderArea();
             int half = Math.Max(Px(20), ThumbSize);
-            return p.Y >= area.Top && p.Y <= area.Bottom && Math.Abs(p.X - TrackX) <= half + Px(8);
+            int lo = Math.Min(TrackStart, TrackEnd) - ThumbSize, hi = Math.Max(TrackStart, TrackEnd) + ThumbSize;
+            int along = rows ? p.X : p.Y, across = rows ? p.Y : p.X;
+            return along >= lo && along <= hi && Math.Abs(across - TrackAcross) <= half + Px(8);
         }
 
         // ---- painting ----
@@ -233,36 +271,48 @@ namespace BetterMixer
                 else ControlPaint.DrawImageDisabled(g, icon, ir.X, ir.Y, theme.Back);
             }
 
-            // Two lines, broken between words. A word too long for a line would be split mid-word,
-            // so such a title gets one line with "..." instead.
+            // Columns: two lines, broken between words. A word too long for a line would be split
+            // mid-word, so such a title gets one line with "..." instead. Rows: one line.
             Rectangle tr = TitleRect();
-            TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-            flags |= WordsFit(tr.Width) ? TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl : TextFormatFlags.SingleLine;
+            TextFormatFlags flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+            if (rows) flags |= TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+            else
+            {
+                flags |= TextFormatFlags.HorizontalCenter | TextFormatFlags.Top;
+                flags |= WordsFit(tr.Width) ? TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl : TextFormatFlags.SingleLine;
+            }
             TextRenderer.DrawText(g, title, Font, tr, Enabled ? theme.Text : theme.SubText, flags);
 
             if (!Enabled) return;
 
-            int top = TrackTop, bottom = TrackBottom, x = TrackX;
-            int tw = Px(4);
-            int y = YForPercent(percent);
+            int tw = Px(4), across = TrackAcross, start = TrackStart, end = TrackEnd;
+            int pos = PosForPercent(percent);
             Color fill = muted || levelLocked ? theme.SubText : theme.Accent;
-            using (SolidBrush b = new SolidBrush(theme.Track)) FillRound(g, b, new Rectangle(x - tw / 2, top, tw, bottom - top), tw / 2);
-            using (SolidBrush b = new SolidBrush(fill)) FillRound(g, b, new Rectangle(x - tw / 2, y, tw, bottom - y), tw / 2);
+            Rectangle track = rows ? new Rectangle(start, across - tw / 2, end - start, tw)
+                                   : new Rectangle(across - tw / 2, end, tw, start - end);
+            Rectangle filled = rows ? new Rectangle(start, across - tw / 2, pos - start, tw)
+                                    : new Rectangle(across - tw / 2, pos, tw, start - pos);
+            using (SolidBrush b = new SolidBrush(theme.Track)) FillRound(g, b, track, tw / 2);
+            using (SolidBrush b = new SolidBrush(fill)) FillRound(g, b, filled, tw / 2);
 
             Rectangle mr = MeterRect();
             int lit = LitSegments, sh = SegmentHeight, pitch = sh + SegmentGap;
             using (SolidBrush on = new SolidBrush(muted ? theme.SubText : theme.Meter))
             using (SolidBrush off = new SolidBrush(theme.MeterOff))
                 for (int i = 0; i < MeterSegments; i++)
-                    g.FillRectangle(i < lit ? on : off, mr.X, mr.Bottom - i * pitch - sh, mr.Width, sh);
+                {
+                    if (rows) g.FillRectangle(i < lit ? on : off, mr.X + i * pitch, mr.Y, sh, mr.Height);
+                    else g.FillRectangle(i < lit ? on : off, mr.X, mr.Bottom - i * pitch - sh, mr.Width, sh);
+                }
 
             int ts = ThumbSize;
-            Rectangle thumb = new Rectangle(x - ts / 2, y - ts / 2, ts, ts);
+            Point c = SliderPoint(percent);
+            Rectangle thumb = new Rectangle(c.X - ts / 2, c.Y - ts / 2, ts, ts);
             using (SolidBrush b = new SolidBrush(fill)) g.FillEllipse(b, thumb);
-            using (Pen p = new Pen(theme.Back, Math.Max(1, Px(2)))) g.DrawEllipse(p, thumb);
+            using (Pen p = new Pen(hover || Focused ? theme.Hover : theme.Back, Math.Max(1, Px(2)))) g.DrawEllipse(p, thumb);
 
             TextRenderer.DrawText(g, percent.ToString(), Font, PercentRect(), muted || levelLocked ? theme.SubText : theme.Text,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                (rows ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter) | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
             Rectangle mute = MuteRect();
             if (hoverMute || pressingMute)
@@ -341,7 +391,7 @@ namespace BetterMixer
             {
                 dragging = true;
                 Capture = true;
-                UserSetPercent(PercentAtY(e.Y));
+                UserSetPercent(PercentAt(e.Location));
             }
         }
 
@@ -350,7 +400,7 @@ namespace BetterMixer
             base.OnMouseMove(e);
             if (dragging)
             {
-                int pct = PercentAtY(e.Y);
+                int pct = PercentAt(e.Location);
                 if (pct != percent) UserSetPercent(pct);
                 return;
             }
@@ -437,17 +487,20 @@ namespace BetterMixer
         {
             base.OnKeyDown(e);
             if (!Enabled || e.Modifiers != Keys.None) return;
-            switch (e.KeyCode)
+            // The arrows along the slider change the level; the others move between channels.
+            Keys up = rows ? Keys.Right : Keys.Up, down = rows ? Keys.Left : Keys.Down;
+            Keys back = rows ? Keys.Up : Keys.Left, next = rows ? Keys.Down : Keys.Right;
+            if (e.KeyCode == up) UserSetPercent(percent + 1);
+            else if (e.KeyCode == down) UserSetPercent(percent - 1);
+            else if (e.KeyCode == back) { if (Parent != null) Parent.SelectNextControl(this, false, true, true, false); }
+            else if (e.KeyCode == next) { if (Parent != null) Parent.SelectNextControl(this, true, true, true, false); }
+            else switch (e.KeyCode)
             {
-                case Keys.Up: UserSetPercent(percent + 1); break;
-                case Keys.Down: UserSetPercent(percent - 1); break;
                 case Keys.PageUp: UserSetPercent(percent + 10); break;
                 case Keys.PageDown: UserSetPercent(percent - 10); break;
                 case Keys.Home: UserSetPercent(100); break;
                 case Keys.End: UserSetPercent(0); break;
                 case Keys.Space: case Keys.M: UserToggleMute(); break;
-                case Keys.Left: if (Parent != null) Parent.SelectNextControl(this, false, true, true, false); break;
-                case Keys.Right: if (Parent != null) Parent.SelectNextControl(this, true, true, true, false); break;
                 default: return;
             }
             e.Handled = true;
