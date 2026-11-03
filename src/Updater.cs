@@ -63,7 +63,13 @@ namespace BetterMixer
                 token = TokenSource();
                 if (string.IsNullOrEmpty(token))
                     throw new IOException("GitHub shows no release to this computer. The repository is private: sign in with the GitHub CLI (gh auth login) to get updates.");
-                json = GetText(url, token);
+                try { json = GetText(url, token); }
+                catch (WebException again)
+                {
+                    HttpWebResponse r2 = again.Response as HttpWebResponse;
+                    if (r2 != null && r2.StatusCode == HttpStatusCode.NotFound) throw new IOException("No release has been published yet.");
+                    throw;
+                }
             }
             return Parse(json);
         }
