@@ -226,12 +226,16 @@ you disagree.
       `Icon` class skips frames stored as PNG, so the mixer reads the frame list itself. Exe and
       dll icons are unchanged (their small frames are used as before).
     - **Discord's two channels are named by what they play** (at your request, 2026-11-03: not
-      merged, named as they are): "Discord (sounds)" and "Discord (voice)". They are two helper
+      merged, named as they are): "Discord (notifications)" and "Discord (voice)" (the first was
+      "Discord (sounds)" until you asked for "notifications"). They are two helper
       processes of the main `Discord.exe`, which has no session itself, so they are not merged.
       When channels share a name, each one whose process has a known role gets it:
       - "sounds": Chromium's audio service, which plays the app's own sounds. Its command line has
         `--utility-sub-type=audio.mojom.AudioService`. This holds for every Chromium/Electron app.
       - "voice": a process that loaded a module with "voice" in its name (`discord_voice.node`).
+      - Next to a voice process, the audio service is labelled "notifications", since there it
+        plays the app's own sounds (Discord's message and call sounds). Without one it stays
+        "sounds". A name you give it is kept under "sounds" either way.
 
       Neither looks at the install folder or version (`app-1.0.9266`), and nothing is saved, so the
       names survive Discord updates. They would only break if Discord renamed `discord_voice.node`

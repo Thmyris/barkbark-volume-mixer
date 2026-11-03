@@ -589,13 +589,24 @@ namespace BetterMixer
                 count.TryGetValue(g.Name, out n);
                 count[g.Name] = n + 1;
             }
+            Dictionary<AppGroup, string> roles = new Dictionary<AppGroup, string>();
+            HashSet<string> withVoice = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
             foreach (AppGroup g in groups)
             {
                 if (g.IsSystem || count[g.Name] < 2) continue;
                 string role = "";
                 foreach (Session s in g.Sessions)
                     if (s.Proc != null && (role = s.Proc.Role()).Length > 0) break;
-                if (role.Length > 0) g.Name = g.Name + " (" + role + ")";
+                roles[g] = role;
+                if (role == "voice") withVoice.Add(g.Name);
+            }
+            // Next to a voice process, the audio service plays the app's notifications (Discord's
+            // message and call sounds), so it is labelled that way. NameKey still says "sounds".
+            foreach (KeyValuePair<AppGroup, string> kv in roles)
+            {
+                if (kv.Value.Length == 0) continue;
+                string label = kv.Value == "sounds" && withVoice.Contains(kv.Key.Name) ? "notifications" : kv.Value;
+                kv.Key.Name = kv.Key.Name + " (" + label + ")";
             }
         }
 

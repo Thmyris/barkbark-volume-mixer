@@ -341,8 +341,8 @@ static class MixerTests
             foreach (int pid in new int[] { sounds, voice, plain }) { ChannelStrip s = StripOf(pid); n.Add(s != null ? s.Title : "(none)"); }
             return string.Join(" | ", n.ToArray());
         });
-        Check("names", "same-named channels are named by what they play (Discord's sounds and voice); others keep the name",
-            names == "BVM Role Probe (sounds) | BVM Role Probe (voice) | BVM Role Probe", names);
+        Check("names", "same-named channels are named by what they play (Discord's notifications and voice); others keep the name",
+            names == "BVM Role Probe (notifications) | BVM Role Probe (voice) | BVM Role Probe", names);
         StopProbe("RS");
         StopProbe("RV");
         StopProbe("RP");
