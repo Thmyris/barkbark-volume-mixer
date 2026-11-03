@@ -600,18 +600,21 @@ namespace BetterMixer
 
         static int Pct(float v) { return (int)Math.Round(v * 100f); }
 
-        void UpdateLevels()
+        // A level that cannot be read leaves the channel as it was (see Mixer.ReadMaster, AppGroup.Read).
+        internal void UpdateLevels()
         {
+            float level;
+            bool mute;
             if (mixer.HasDevice)
             {
-                deviceStrip.SetState(Pct(mixer.MasterVolume), mixer.MasterMute);
+                if (mixer.ReadMaster(out level, out mute)) deviceStrip.SetState(Pct(level), mute);
                 deviceStrip.SetPeak(mixer.MasterPeak);
             }
             foreach (AppGroup g in mixer.Groups)
             {
                 ChannelStrip s;
                 if (!strips.TryGetValue(g.Key, out s)) continue;
-                s.SetState(Pct(g.Volume), g.Mute);
+                if (g.Read(out level, out mute)) s.SetState(Pct(level), mute);
                 s.SetPeak(g.Peak);
             }
         }

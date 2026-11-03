@@ -93,24 +93,15 @@ namespace BetterMixer
             catch (COMException) { Gone = true; }
         }
 
-        public float Volume
+        // Level and mute. False when they cannot be read (the session is ending); the window then
+        // keeps showing the last values instead of dropping to 0.
+        public bool Read(out float level, out bool mute)
         {
-            get
-            {
-                float v;
-                try { return !Gone && volume != null && volume.GetMasterVolume(out v) == 0 ? v : 0f; }
-                catch (Exception) { return 0f; }
-            }
-        }
-
-        public bool Mute
-        {
-            get
-            {
-                bool m;
-                try { return !Gone && volume != null && volume.GetMute(out m) == 0 && m; }
-                catch (Exception) { return false; }
-            }
+            level = 0f;
+            mute = false;
+            if (Gone || volume == null) return false;
+            try { return volume.GetMasterVolume(out level) == 0 && volume.GetMute(out mute) == 0; }
+            catch (Exception) { return false; }
         }
 
         public float Peak
@@ -159,8 +150,14 @@ namespace BetterMixer
 
         public AppGroup(string key) { Key = key; }
 
-        public float Volume { get { return Sessions.Count > 0 ? Sessions[0].Volume : 0f; } }
-        public bool Mute { get { return Sessions.Count > 0 && Sessions[0].Mute; } }
+        // The oldest session that can be read.
+        public bool Read(out float level, out bool mute)
+        {
+            foreach (Session s in Sessions) if (s.Read(out level, out mute)) return true;
+            level = 0f;
+            mute = false;
+            return false;
+        }
 
         public float Peak
         {
@@ -323,30 +320,30 @@ namespace BetterMixer
         // hands back the same object for a session each time, and audioses.dll keeps a native block
         // (about 850 bytes) for every hand-out until that object's last reference goes. Keeping the
         // objects from one poll to the next would leak that much per session per poll.
+        //
+        // When Windows cannot list the sessions (a device going away), the sliders stay as they
+        // are; the device poll then moves to another device.
         public bool PollSessions()
         {
+            if (sessionManager == null) return false;
             string before = Signature();
+            // Released before asking for the list, so no reference survives from one poll to the next.
             foreach (Session s in sessions.Values) s.Detach();
             HashSet<string> seen = new HashSet<string>();
-            if (sessionManager != null)
+            IAudioSessionEnumerator se;
+            int n;
+            if (sessionManager.GetSessionEnumerator(out se) != 0 || se == null) return false;
+            try
             {
-                IAudioSessionEnumerator se;
-                if (sessionManager.GetSessionEnumerator(out se) == 0 && se != null)
+                if (se.GetCount(out n) != 0) return false;
+                for (int i = 0; i < n; i++)
                 {
-                    try
-                    {
-                        int n;
-                        if (se.GetCount(out n) != 0) n = 0;
-                        for (int i = 0; i < n; i++)
-                        {
-                            object o;
-                            if (se.GetSession(i, out o) != 0 || o == null) continue;
-                            if (!Adopt(o, seen)) Session.FinalRelease(o);
-                        }
-                    }
-                    finally { CoreAudio.Release(se); }
+                    object o;
+                    if (se.GetSession(i, out o) != 0 || o == null) continue;
+                    if (!Adopt(o, seen)) Session.FinalRelease(o);
                 }
             }
+            finally { CoreAudio.Release(se); }
 
             List<string> drop = new List<string>();
             foreach (KeyValuePair<string, Session> kv in sessions)
@@ -479,25 +476,15 @@ namespace BetterMixer
             return string.Join("|", keys.ToArray());
         }
 
-        // The shown device's own level, mute and meter.
-        public float MasterVolume
+        // The shown device's own level and mute. False when they cannot be read (the device is
+        // going away); the window then keeps the last values until the device list catches up.
+        public bool ReadMaster(out float level, out bool mute)
         {
-            get
-            {
-                float v;
-                try { return endpointVolume != null && endpointVolume.GetMasterVolumeLevelScalar(out v) == 0 ? v : 0f; }
-                catch (Exception) { return 0f; }
-            }
-        }
-
-        public bool MasterMute
-        {
-            get
-            {
-                bool m;
-                try { return endpointVolume != null && endpointVolume.GetMute(out m) == 0 && m; }
-                catch (Exception) { return false; }
-            }
+            level = 0f;
+            mute = false;
+            if (endpointVolume == null) return false;
+            try { return endpointVolume.GetMasterVolumeLevelScalar(out level) == 0 && endpointVolume.GetMute(out mute) == 0; }
+            catch (Exception) { return false; }
         }
 
         public float MasterPeak

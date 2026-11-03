@@ -328,6 +328,21 @@ static class MixerTests
         Independent.SetMute(a, false);
         WaitUntil(delegate { return !Ui(delegate { return StripOf(a).Muted; }); }, 1000, out ms);
 
+        // A session that cannot be read (as when its app is closing) keeps its last level on screen.
+        string kept = Ui(delegate
+        {
+            AppGroup g = GroupOf(a);
+            ChannelStrip s = StripOf(a);
+            int shown = s.Percent;
+            foreach (Session x in g.Sessions) x.Detach();
+            form.UpdateLevels();
+            string r = shown + " " + s.Percent;
+            form.PollNow();   // takes the sessions back
+            return r;
+        });
+        string[] kp = kept.Split(' ');
+        Check("elsewhere", "a level that cannot be read keeps the last value on screen", kp[0] == kp[1] && kp[0] != "0", kept);
+
         int b = probePids["B"];
         Independent.SetName(b, "BVM Renamed Probe");
         ok = WaitUntil(delegate { ChannelStrip s = Ui(delegate { return StripOf(b); }); return s != null && Ui(delegate { return s.Title; }) == "BVM Renamed Probe"; }, 2000, out ms);
@@ -481,7 +496,7 @@ static class MixerTests
 
     static void TestLatency()
     {
-        double[] levels = TimeOnUi(300, delegate { form.Mixer.MasterVolume.ToString(); UpdateLevelsLike(); });
+        double[] levels = TimeOnUi(300, delegate { form.UpdateLevels(); });
         double[] sessions = TimeOnUi(100, delegate { form.Mixer.PollSessions(); });
         double[] devices = TimeOnUi(30, delegate { form.Mixer.PollDevices(); });
         double[] full = TimeOnUi(30, delegate { form.PollNow(); });
@@ -490,15 +505,6 @@ static class MixerTests
         Check("latency", "level and meter update (30 times a second) stays under 5 ms", levels[0] < 5 && levels[1] < 16, F(levels[0]) + "/" + F(levels[1]));
         Check("latency", "app list poll stays under 16 ms", sessions[0] < 16 && sessions[1] < 50, F(sessions[0]) + "/" + F(sessions[1]));
         Check("latency", "device list poll stays under 30 ms", devices[0] < 30 && devices[1] < 80, F(devices[0]) + "/" + F(devices[1]));
-    }
-
-    // What a tick reads for every channel.
-    static void UpdateLevelsLike()
-    {
-        Mixer m = form.Mixer;
-        float x = m.MasterVolume + m.MasterPeak;
-        bool mu = m.MasterMute;
-        foreach (AppGroup g in m.Groups) { x += g.Volume + g.Peak; mu ^= g.Mute; }
     }
 
     static void TestSnapshot()
