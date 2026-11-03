@@ -97,7 +97,9 @@ you disagree.
     and mute still works.
 
 13. **Peak meters use a dB scale (-60 to 0 dB), not a linear one,** so quiet sound is visible.
-    It's a green bar beside each slider that rises at once and falls gradually.
+    The meter is a column of small segments beside each slider, lit green from the bottom, that
+    rises at once and falls gradually. The unlit segments are a dim grey of their own. (At first it
+    was a plain grey bar like the slider track, and you asked why each channel had two sliders.)
 
 14. **Input.** Clicking the slider jumps to that level. The wheel moves the channel under the
     pointer by 2 per notch, and touchpad half-notches add up. Shift+wheel, or the wheel over empty

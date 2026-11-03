@@ -41,7 +41,7 @@ namespace BetterMixer
     public sealed class Theme
     {
         public bool Dark;
-        public Color Back, Hover, Text, SubText, Track, Accent, Meter, Muted, Separator, Focus;
+        public Color Back, Hover, Text, SubText, Track, Accent, Meter, MeterOff, Muted, Separator, Focus;
 
         public static Theme Current()
         {
@@ -59,6 +59,7 @@ namespace BetterMixer
                 t.Focus = Color.FromArgb(200, 200, 200);
                 t.Muted = Color.FromArgb(255, 110, 110);
                 t.Meter = Color.FromArgb(80, 200, 120);
+                t.MeterOff = Color.FromArgb(52, 52, 52);
                 t.Accent = Lift(accent, 0.35f);
             }
             else
@@ -72,6 +73,7 @@ namespace BetterMixer
                 t.Focus = Color.FromArgb(40, 40, 40);
                 t.Muted = Color.FromArgb(200, 30, 30);
                 t.Meter = Color.FromArgb(30, 160, 80);
+                t.MeterOff = Color.FromArgb(228, 228, 228);
                 t.Accent = accent;
             }
             return t;

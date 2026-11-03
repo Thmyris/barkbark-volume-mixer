@@ -181,12 +181,18 @@ namespace BetterMixer
         int TrackTop { get { return SliderArea().Top + ThumbSize / 2; } }
         int TrackBottom { get { return SliderArea().Bottom - ThumbSize / 2; } }
 
-        Rectangle MeterRect()
+        public Rectangle MeterRect()
         {
-            int w = Px(4);
+            int w = Px(6);
             int x = TrackX + Px(10);
             return new Rectangle(x, TrackTop, w, Math.Max(1, TrackBottom - TrackTop));
         }
+
+        // The meter is a column of segments, so it cannot be taken for a second slider track.
+        int SegmentHeight { get { return Math.Max(2, Px(3)); } }
+        int SegmentGap { get { return Math.Max(1, Px(2)); } }
+        public int MeterSegments { get { return Math.Max(1, (MeterRect().Height + SegmentGap) / (SegmentHeight + SegmentGap)); } }
+        public int LitSegments { get { return (int)Math.Round(MeterSegments * shownPeak); } }
 
         public int YForPercent(int pct)
         {
@@ -244,11 +250,11 @@ namespace BetterMixer
             using (SolidBrush b = new SolidBrush(fill)) FillRound(g, b, new Rectangle(x - tw / 2, y, tw, bottom - y), tw / 2);
 
             Rectangle mr = MeterRect();
-            using (SolidBrush b = new SolidBrush(theme.Track)) FillRound(g, b, mr, mr.Width / 2);
-            int mh = (int)Math.Round(mr.Height * shownPeak);
-            if (mh > 0)
-                using (SolidBrush b = new SolidBrush(muted ? theme.SubText : theme.Meter))
-                    FillRound(g, b, new Rectangle(mr.X, mr.Bottom - mh, mr.Width, mh), mr.Width / 2);
+            int lit = LitSegments, sh = SegmentHeight, pitch = sh + SegmentGap;
+            using (SolidBrush on = new SolidBrush(muted ? theme.SubText : theme.Meter))
+            using (SolidBrush off = new SolidBrush(theme.MeterOff))
+                for (int i = 0; i < MeterSegments; i++)
+                    g.FillRectangle(i < lit ? on : off, mr.X, mr.Bottom - i * pitch - sh, mr.Width, sh);
 
             int ts = ThumbSize;
             Rectangle thumb = new Rectangle(x - ts / 2, y - ts / 2, ts, ts);

@@ -99,6 +99,7 @@ static class MixerTests
             Step("second copy", TestShowMessage);
             Step("scrolling", TestScrolling);
             Step("latency", TestLatency);
+            Step("meter", TestMeter);
             Step("snapshot", TestSnapshot);
             Step("tray", TestTray);
             Step("leak", TestLeak);
@@ -625,6 +626,41 @@ static class MixerTests
         Check("latency", "level and meter update (30 times a second) stays under 5 ms", levels[0] < 5 && levels[1] < 16, F(levels[0]) + "/" + F(levels[1]));
         Check("latency", "app list poll stays under 16 ms", sessions[0] < 16 && sessions[1] < 50, F(sessions[0]) + "/" + F(sessions[1]));
         Check("latency", "device list poll stays under 30 ms", devices[0] < 30 && devices[1] < 80, F(devices[0]) + "/" + F(devices[1]));
+    }
+
+    // The meter must not look like a second slider: it is drawn as separate segments, lit ones in
+    // the meter color, unlit ones in a color of their own (not the slider track's).
+    static void TestMeter()
+    {
+        string r = Ui(delegate
+        {
+            ChannelStrip s = form.DeviceStrip;
+            Theme t = Theme.Current();
+            s.SetPeak(0.5f);   // -6 dB: 90% of the meter's -60..0 dB scale
+            Rectangle m = s.MeterRect();
+            int lit = 0, unlit = 0;
+            Color litColor = s.Muted ? t.SubText : t.Meter;
+            using (Bitmap b = new Bitmap(s.Width, s.Height))
+            {
+                s.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
+                int x = m.X + m.Width / 2, prev = 0;
+                for (int y = m.Top; y < m.Bottom; y++)
+                {
+                    int c = b.GetPixel(x, y).ToArgb();
+                    int kind = c == litColor.ToArgb() ? 1 : c == t.MeterOff.ToArgb() ? 2 : 3;
+                    if (kind != prev) { if (kind == 1) lit++; else if (kind == 2) unlit++; }
+                    prev = kind;
+                }
+            }
+            int wantLit = s.LitSegments;
+            s.ClearPeak();
+            return lit + " " + unlit + " " + wantLit + " " + s.MeterSegments + " " + (t.MeterOff.ToArgb() != t.Track.ToArgb());
+        });
+        string[] v = r.Split(' ');
+        int litRuns = int.Parse(v[0]), unlitRuns = int.Parse(v[1]), want = int.Parse(v[2]), segments = int.Parse(v[3]);
+        Check("meter", "the meter is drawn as separate segments, not as a bar like the slider track",
+            segments >= 10 && litRuns == want && unlitRuns == segments - want && v[4] == "True",
+            "lit " + litRuns + " of " + want + " expected, unlit " + unlitRuns + " of " + (segments - want) + ", " + segments + " segments, own unlit color " + v[4]);
     }
 
     static void TestSnapshot()
