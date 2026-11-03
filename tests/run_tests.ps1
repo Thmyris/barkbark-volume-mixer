@@ -6,6 +6,7 @@
 # 2. Process start-up baseline: how long an empty .NET Framework exe takes to start.
 # 3. The real BetterVolumeMixer.exe, started the way Windows starts it in place of SndVol.exe:
 #    window time, single copy (a second start hands over and exits), and a clean close.
+# 4. install.ps1 and uninstall.ps1, against scratch registry keys (tests\test_install.ps1).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $bin = Join-Path $root 'bin'
@@ -80,6 +81,10 @@ if (Get-Process BetterVolumeMixer -ErrorAction SilentlyContinue) {
         if (-not $hadData -and (Test-Path $data) -and -not (Get-ChildItem $data)) { Remove-Item $data }
     }
 }
+
+# 4. install.ps1 / uninstall.ps1 against scratch registry keys and folders.
+& (Join-Path $PSScriptRoot 'test_install.ps1')
+$failures += $LASTEXITCODE
 
 "TOTAL failures=$failures"
 exit $failures
