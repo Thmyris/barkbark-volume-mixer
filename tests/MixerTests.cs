@@ -433,16 +433,16 @@ static class MixerTests
     {
         int a = probePids["A"];
         IntPtr h = Ui(delegate { return StripOf(a).Handle; });
-        PostMessage(h, WM_KEYDOWN, new IntPtr(VK_UP), new IntPtr(1));
+        PostKey(h, VK_UP);
         long ms;
         bool ok = WaitUntil(delegate { return Near(Independent.Volume(a), 0.21f); }, 1000, out ms);
         Check("keyboard", "Up adds 1", ok, Independent.Volume(a).ToString(CultureInfo.InvariantCulture));
-        PostMessage(h, WM_KEYDOWN, new IntPtr(VK_NEXT), new IntPtr(1));
+        PostKey(h, VK_NEXT);
         ok = WaitUntil(delegate { return Near(Independent.Volume(a), 0.11f); }, 1000, out ms);
         Check("keyboard", "Page Down takes 10", ok, Independent.Volume(a).ToString(CultureInfo.InvariantCulture));
-        PostMessage(h, WM_KEYDOWN, new IntPtr(VK_M), new IntPtr(1));
+        PostKey(h, VK_M);
         ok = WaitUntil(delegate { return Independent.Mute(a); }, 1000, out ms);
-        PostMessage(h, WM_KEYDOWN, new IntPtr(VK_M), new IntPtr(1));
+        PostKey(h, VK_M);
         bool ok2 = WaitUntil(delegate { return !Independent.Mute(a); }, 1000, out ms);
         Check("keyboard", "M mutes and unmutes", ok && ok2, "");
     }
@@ -683,7 +683,7 @@ static class MixerTests
         bool back = WaitUntil(delegate { return Ui(delegate { return form.Visible && form.Polling; }); }, 1000, out ms);
         Check("tray", "clicking it while the mixer is in front hides it; starting the program again brings it back", hid && back, ms + " ms");
 
-        PostMessage(h, WM_KEYDOWN, new IntPtr(VK_ESCAPE), IntPtr.Zero);
+        PostKey(h, VK_ESCAPE);
         bool escHid = WaitUntil(delegate { return !Ui(delegate { return form.Visible; }); }, 1000, out ms);
         Ui(delegate { MenuItem("Open Volume Mixer").PerformClick(); return 0; });
         bool reopened = Ui(delegate { return form.Visible && form.Polling; });
@@ -873,7 +873,7 @@ static class MixerTests
             PostMessage(h, WM_LBUTTONDOWN, new IntPtr(MK_LBUTTON), LParam(p70));
             PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, LParam(p70));
             bool clicked = WaitUntil(delegate { return Near(Independent.Volume(pid), 0.70f); }, 1000, out ms);
-            PostMessage(h, WM_KEYDOWN, new IntPtr(0x27), IntPtr.Zero);   // VK_RIGHT
+            PostKey(h, 0x27);   // VK_RIGHT
             bool right = WaitUntil(delegate { return Near(Independent.Volume(pid), 0.71f); }, 1000, out ms);
             Check("rows look", "clicking a row's slider sets that level, and Right adds 1", clicked && right, Independent.Volume(pid).ToString(CultureInfo.InvariantCulture));
 
@@ -1298,6 +1298,16 @@ static class MixerTests
     static bool Near(float a, float b) { return Math.Abs(a - b) < 0.006f; }
 
     static IntPtr LParam(Point p) { return new IntPtr((p.Y << 16) | (p.X & 0xFFFF)); }
+
+    // A key press for hwnd. The mixer ignores keys pressed with Shift, Ctrl or Alt, and reads those
+    // from the keyboard state, which can be the user's real keyboard (typing while the tests run).
+    // So the key is sent only once no modifier reads as held (waiting up to 3 seconds).
+    static void PostKey(IntPtr hwnd, int vk)
+    {
+        long ms;
+        WaitUntil(delegate { return Ui(delegate { return Control.ModifierKeys; }) == Keys.None; }, 3000, out ms);
+        PostMessage(hwnd, WM_KEYDOWN, new IntPtr(vk), new IntPtr(1));
+    }
 
     static string Hash(Bitmap b)
     {
