@@ -140,6 +140,10 @@ you disagree.
 
 16. **Looks.** It follows the Windows dark/light app mode and your accent colour, with a dark
     title bar and scroll bars in dark mode.
+    - The slider's thumb is an arrow like the Windows trackbar's (at your request, 2026-11-03; it
+      was a round knob): a flat bar across the track with a point aimed at the meter, right in
+      columns and down in rows. It is drawn, not taken from the Windows theme, so it follows the
+      accent colour and greys out when muted like the rest of the slider.
     - **Two layouts** (the row look added at your request, 2026-11-03). Columns are the old look.
       Rows: the device on top, then one line per app (icon, name, a horizontal slider with its
       segmented meter under it, the number, mute), scrolling down. In rows the window is 560 px wide

@@ -305,11 +305,11 @@ namespace BetterMixer
                     else g.FillRectangle(i < lit ? on : off, mr.X, mr.Bottom - i * pitch - sh, mr.Width, sh);
                 }
 
-            int ts = ThumbSize;
-            Point c = SliderPoint(percent);
-            Rectangle thumb = new Rectangle(c.X - ts / 2, c.Y - ts / 2, ts, ts);
-            using (SolidBrush b = new SolidBrush(fill)) g.FillEllipse(b, thumb);
-            using (Pen p = new Pen(hover || Focused ? theme.Hover : theme.Back, Math.Max(1, Px(2)))) g.DrawEllipse(p, thumb);
+            using (GraphicsPath thumb = ThumbPath(SliderPoint(percent)))
+            {
+                using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, thumb);
+                using (Pen p = new Pen(hover || Focused ? theme.Hover : theme.Back, 1f)) g.DrawPath(p, thumb);
+            }
 
             TextRenderer.DrawText(g, percent.ToString(), Font, PercentRect(), muted || levelLocked ? theme.SubText : theme.Text,
                 (rows ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter) | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
@@ -326,6 +326,20 @@ namespace BetterMixer
                 Rectangle fr = new Rectangle(Px(2), Px(2), Width - Px(4) - 1, Height - Px(4) - 1);
                 using (Pen p = new Pen(theme.Focus, 1f) { DashStyle = DashStyle.Dot }) g.DrawRectangle(p, fr);
             }
+        }
+
+        // The thumb, like the Windows trackbar's: a flat bar across the track with a pointed end
+        // aimed at the meter (right in columns, down in rows), centred on the level's position c.
+        GraphicsPath ThumbPath(Point c)
+        {
+            float back = Px(9), body = Px(4), tip = Px(9), half = Px(5);   // across: back edge, body end, tip; along: half width
+            PointF[] across = { new PointF(-back, -half), new PointF(body, -half), new PointF(tip, 0), new PointF(body, half), new PointF(-back, half) };
+            PointF[] pts = new PointF[across.Length];
+            for (int i = 0; i < across.Length; i++)
+                pts[i] = rows ? new PointF(c.X + across[i].Y, c.Y + across[i].X) : new PointF(c.X + across[i].X, c.Y + across[i].Y);
+            GraphicsPath path = new GraphicsPath();
+            path.AddPolygon(pts);
+            return path;
         }
 
         bool WordsFit(int width)
