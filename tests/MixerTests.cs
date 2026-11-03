@@ -122,6 +122,7 @@ static class MixerTests
             Step("menus", TestMenus);
             Step("hide device", TestHideDevice);
             Step("rename", TestRename);
+            Step("updates", TestUpdates);
             Step("snapshot", TestSnapshot);
             Step("tray", TestTray);
             Step("start with windows", TestStartWithWindows);
@@ -668,7 +669,7 @@ static class MixerTests
             return form.Tray.Text + " | " + string.Join(", ", items.ToArray()) + " | icon " +
                 (form.Tray.Icon != null ? form.Tray.Icon.Width + "px" : "none") + " | on the taskbar " + form.Tray.Visible;
         });
-        string want = App.Name + " | Open Volume Mixer, Start with Windows, -, Exit | icon " + SystemInformation.SmallIconSize.Width + "px | on the taskbar False";
+        string want = App.Name + " | Open Volume Mixer, Start with Windows, Check for updates, -, Exit | icon " + SystemInformation.SmallIconSize.Width + "px | on the taskbar False";
         Check("tray", "tray icon and its menu are ready (the test's own icon stays off your taskbar)", setup == want, setup);
 
         long ms;
@@ -1317,6 +1318,144 @@ static class MixerTests
         Ui(delegate { form.RenameChannel(StripOf(sounds), null); return 0; });
         StopProbe("NS");
         StopProbe("NP");
+    }
+
+    // Updates, against a stand-in for GitHub on 127.0.0.1 (FakeGitHub) that acts like the private
+    // repository. Nothing here closes or updates this program or touches the real app folder: the
+    // dialogs, the helper's start and the exit are hooks, and the app folder is a scratch one.
+    static void TestUpdates()
+    {
+        string root = Path.Combine(outDir, "update");
+        string app = Path.Combine(root, "app");
+        if (Directory.Exists(root)) Directory.Delete(root, true);
+        Directory.CreateDirectory(app);
+        File.WriteAllText(Path.Combine(app, Updater.ExeName), "OLD BUILD");
+        byte[] zip;
+        using (MemoryStream ms = new MemoryStream())
+        {
+            using (System.IO.Compression.ZipArchive z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+            using (StreamWriter w = new StreamWriter(z.CreateEntry("BetterVolumeMixer/" + Updater.ExeName).Open()))
+                w.Write("NEW BUILD 9.9");
+            zip = ms.ToArray();
+        }
+
+        string apiBefore = Updater.ApiBase;
+        Func<string> tokenBefore = Updater.TokenSource;
+        Func<Updater.Release, string> askBefore = MixerForm.AskUpdate;
+        Action<string> tellBefore = MixerForm.Tell, runBefore = MixerForm.RunHelper;
+        Func<string, bool> confirmBefore = MixerForm.Confirm;
+        string dirBefore = MixerForm.UpdateAppDir;
+        Action exitBefore = Ui(delegate { return form.ExitForUpdate; });
+        List<string> said = new List<string>();
+        string answer = "skip", asked = null, script = null, confirmed = null;
+        bool exited = false;
+        using (FakeGitHub gh = new FakeGitHub())
+        {
+            try
+            {
+                gh.Files[Updater.PortableAsset] = zip;
+                gh.Files[Updater.SetupAsset] = Encoding.ASCII.GetBytes("FAKE SETUP");
+                Updater.ApiBase = gh.Base;
+                Updater.TokenSource = delegate { return gh.Token; };
+                MixerForm.AskUpdate = delegate(Updater.Release r) { asked = r.Tag; return answer; };
+                MixerForm.Tell = delegate(string t) { lock (said) said.Add(t); };
+                MixerForm.Confirm = delegate(string t) { confirmed = t; return true; };
+                MixerForm.RunHelper = delegate(string s) { script = s; };
+                MixerForm.UpdateAppDir = app;
+                Ui(delegate
+                {
+                    form.ExitForUpdate = delegate { exited = true; };
+                    Settings.Remove("update.skipped");
+                    Settings.Remove("update.checked");
+                    return 0;
+                });
+                long ms;
+
+                // The daily check: a tray notification and the tray item; nothing is asked yet.
+                Ui(delegate { form.CheckForUpdate(false); return 0; });
+                WaitUntil(delegate { return Ui(delegate { return form.PendingRelease != null; }); }, 10000, out ms);
+                string item = Ui(delegate { return form.UpdateItem.Text; });
+                string auth = string.Join(", ", gh.Requests.ToArray());
+                Check("updates", "the daily check finds a newer release in the private repository (asking again with the token) and offers it in the tray menu",
+                    item == "Update to version 9.9" && asked == null && auth.Contains("auth=no") && auth.Contains("/releases/latest auth=yes"), item + "; " + auth);
+
+                // "Skip this version": the daily check is quiet about it from then on.
+                Ui(delegate { form.UpdateItem.PerformClick(); return 0; });
+                string skipped = Settings.Get("update.skipped");
+                Ui(delegate { form.CheckForUpdate(false); return 0; });
+                Thread.Sleep(1500);
+                bool quiet = Ui(delegate { return form.PendingRelease == null && form.UpdateItem.Text == "Check for updates"; });
+                Check("updates", "Skip this version keeps the daily check quiet about it", asked == "v9.9" && skipped == "v9.9" && quiet, skipped + " " + quiet);
+
+                // "Check for updates", then "Update now", on a portable copy: the zip, the helper, the exit.
+                answer = "update";
+                Ui(delegate { form.UpdateItem.PerformClick(); return 0; });
+                WaitUntil(delegate { return exited || said.Count > 0; }, 15000, out ms);
+                string text = script != null && File.Exists(script) ? File.ReadAllText(script) : "";
+                string newExe = Path.Combine(Path.GetTempPath(), "BetterVolumeMixer-update", "new", "BetterVolumeMixer", Updater.ExeName);
+                bool unpacked = File.Exists(newExe) && File.ReadAllText(newExe) == "NEW BUILD 9.9";
+                Check("updates", "Update now on a portable copy downloads and unpacks the zip, asks before closing, starts the helper and closes",
+                    exited && unpacked && confirmed != null && confirmed.Contains("9.9") && text.Contains("Get-Process -Id " + Process.GetCurrentProcess().Id) &&
+                    text.Contains("Copy-Item") && gh.Requests.Contains("/api-assets/" + Updater.PortableAsset + " auth=yes"),
+                    "exited " + exited + ", unpacked " + unpacked + ", said " + string.Join(" | ", said.ToArray()));
+
+                // The helper itself, for real, on the scratch folder (waiting for a process that has ended).
+                int gone;
+                using (Process p = Process.Start(new ProcessStartInfo(Path.Combine(binDir, "MixerProbe.exe"), "noop") { UseShellExecute = false, CreateNoWindow = true }))
+                {
+                    p.WaitForExit();
+                    gone = p.Id;
+                }
+                string helper = Path.Combine(root, "helper.ps1");
+                File.WriteAllText(helper, Updater.HelperScript(gone, app, null, newExe, "9.9", false, false), new UTF8Encoding(true));
+                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + helper + "\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process p = Process.Start(psi)) p.WaitForExit(30000);
+                string now = File.ReadAllText(Path.Combine(app, Updater.ExeName));
+                Check("updates", "the helper puts the new exe in place of the portable copy's",
+                    now == "NEW BUILD 9.9" && !File.Exists(Path.Combine(app, Updater.ExeName + ".old")), now);
+
+                // An installed copy: the installer, run silently, starting the mixer again itself.
+                File.WriteAllText(Path.Combine(app, "unins000.exe"), "");
+                exited = false;
+                script = null;
+                Ui(delegate { form.UpdateItem.PerformClick(); return 0; });
+                WaitUntil(delegate { return exited || said.Count > 0; }, 15000, out ms);
+                text = script != null && File.Exists(script) ? File.ReadAllText(script) : "";
+                Check("updates", "an installed copy downloads the installer and runs it silently, which starts the mixer again",
+                    exited && text.Contains(Updater.SetupAsset) && text.Contains("/VERYSILENT") && text.Contains("/RELAUNCH=1"), "exited " + exited);
+
+                using (UpdateDialog d = Ui(delegate { return new UpdateDialog(Theme.Current(), Updater.Parse("{\"tag_name\":\"v9.9\",\"body\":\"- Faster\\n- Better\"}"), true); }))
+                    Ui(delegate
+                    {
+                        // Shown under QuietWindows (transparent, off the main screen, never activated),
+                        // since a form draws its controls only once they exist.
+                        d.StartPosition = FormStartPosition.Manual;
+                        d.Location = new Point(SystemInformation.VirtualScreen.Right + 200, 0);
+                        d.Show();
+                        Application.DoEvents();
+                        using (Bitmap b = new Bitmap(d.Width, d.Height))
+                        {
+                            d.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
+                            b.Save(Path.Combine(outDir, "snapshot-update.png"), ImageFormat.Png);
+                        }
+                        return 0;
+                    });
+            }
+            finally
+            {
+                Updater.ApiBase = apiBefore;
+                Updater.TokenSource = tokenBefore;
+                MixerForm.AskUpdate = askBefore;
+                MixerForm.Tell = tellBefore;
+                MixerForm.Confirm = confirmBefore;
+                MixerForm.RunHelper = runBefore;
+                MixerForm.UpdateAppDir = dirBefore;
+                Ui(delegate { form.ExitForUpdate = exitBefore; return 0; });
+                try { Directory.Delete(Path.Combine(Path.GetTempPath(), "BetterVolumeMixer-update"), true); } catch (Exception) { }
+            }
+        }
     }
 
     // Hiding a device from the tiles (Windows keeps it) and showing it again from another tile's menu.

@@ -47,6 +47,10 @@ namespace BetterMixer
         // While a locked device is turned down, its watch is checked every 2 s, also while hidden
         // (Mixer.RefreshGains): a device that comes back after being unplugged gets its level again.
         readonly Timer gainTimer = new Timer();
+        readonly Timer updateTimer = new Timer();
+        ToolStripMenuItem updateItem;
+        Updater.Release pendingRelease;   // a newer release found by the daily check, not yet answered
+        bool updateBusy;
         int tick;
 
         readonly Panel topBar = new Panel();
@@ -163,6 +167,16 @@ namespace BetterMixer
                 try { mixer.RefreshGains(); } catch (Exception ex) { Log.Write(ex); }
             };
             gainTimer.Start();
+            // The first look a minute after starting, then every hour whether a day has passed.
+            updateTimer.Interval = 60 * 1000;
+            updateTimer.Tick += delegate
+            {
+                updateTimer.Interval = 60 * 60 * 1000;
+                AutoCheckForUpdate();
+            };
+            if (!TestMode) updateTimer.Start();
+            tray.BalloonTipClicked += delegate { if (pendingRelease != null) AskAndUpdate(pendingRelease); };
+            ExitForUpdate = Close;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             Application.AddMessageFilter(this);
 
@@ -491,6 +505,7 @@ namespace BetterMixer
             {
                 timer.Dispose();
                 gainTimer.Dispose();
+                updateTimer.Dispose();
                 tips.Dispose();
                 tray.Dispose();
                 trayMenu.Dispose();
@@ -513,6 +528,186 @@ namespace BetterMixer
         // The X button, Alt+F4 and Esc hide the window and keep the program in the tray. Exit in
         // the tray menu ends it. WM_CLOSE from elsewhere (Task Manager, Windows shutting down)
         // still ends it.
+
+        // ---- updates (Updater has the GitHub side) ----
+        // The daily check, while the mixer runs (also in the tray), says so with a tray notification
+        // rather than a window over whatever the user is doing; clicking it, or the tray menu's
+        // "Update to version X", opens the offer. "Check for updates" asks at once. The tests answer
+        // and record through these hooks instead of dialogs, and never close or update themselves.
+
+        internal static Func<Updater.Release, string> AskUpdate = null;   // null: the update dialog
+        internal static Action<string> Tell = delegate(string text) { MessageBox.Show(text, App.Name, MessageBoxButtons.OK, MessageBoxIcon.Information); };
+        internal static Func<string, bool> Confirm = delegate(string text)
+        {
+            return MessageBox.Show(text, App.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK;
+        };
+        internal static Action<string> RunHelper = Updater.LaunchHelper;
+        internal static string UpdateAppDir = Application.StartupPath;
+        internal static bool RelaunchAfterUpdate = true, HelperVisible = true;
+        internal Action ExitForUpdate;
+        internal Updater.Release PendingRelease { get { return pendingRelease; } }
+        internal ToolStripMenuItem UpdateItem { get { return updateItem; } }
+
+        void AutoCheckForUpdate()
+        {
+            if (Updater.InSourceTree(UpdateAppDir) || Settings.Get("update.auto") == "off") return;
+            long last;
+            if (long.TryParse(Settings.Get("update.checked"), NumberStyles.Integer, CultureInfo.InvariantCulture, out last) &&
+                DateTime.UtcNow.Ticks - last >= 0 && DateTime.UtcNow.Ticks - last < Updater.CheckEvery.Ticks) return;
+            CheckForUpdate(false);
+        }
+
+        // manual: from the tray menu; says when there is nothing newer, or why it could not look.
+        internal void CheckForUpdate(bool manual)
+        {
+            if (updateBusy)
+            {
+                if (manual) Tell("Already checking for an update.");
+                return;
+            }
+            if (manual && Updater.InSourceTree(UpdateAppDir))
+            {
+                Tell("This copy runs from its source folder. Update it with git pull and build.ps1.");
+                return;
+            }
+            updateBusy = true;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                Updater.Release r = null;
+                Exception error = null;
+                try { r = Updater.FetchLatest(); }
+                catch (Exception ex) { error = ex; }
+                try { BeginInvoke((MethodInvoker)delegate { CheckDone(r, error, manual); }); }
+                catch (InvalidOperationException) { }   // closing
+            });
+        }
+
+        void CheckDone(Updater.Release r, Exception error, bool manual)
+        {
+            updateBusy = false;
+            if (error != null)
+            {
+                if (manual) Tell("Could not check for updates:\n" + error.Message);
+                else Log.Write(error);
+                return;
+            }
+            Settings.Set("update.checked", DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture));
+            if (!Updater.IsNewer(r.Tag, App.Version))
+            {
+                if (manual) Tell("You have the latest version (" + App.Version + ").");
+                return;
+            }
+            if (manual) { AskAndUpdate(r); return; }
+            if (Settings.Get("update.skipped") == r.Tag) return;
+            pendingRelease = r;
+            updateItem.Text = "Update to version " + r.Version;
+            if (tray.Visible) tray.ShowBalloonTip(10000, App.Name, "Version " + r.Version + " is available. Click to see what's new.", ToolTipIcon.Info);
+        }
+
+        internal void AskAndUpdate(Updater.Release r)
+        {
+            string choice = AskUpdate != null ? AskUpdate(r) : AskWithDialog(r);
+            if (choice == "later") return;
+            pendingRelease = null;
+            updateItem.Text = "Check for updates";
+            if (choice == "skip") Settings.Set("update.skipped", r.Tag);
+            else if (choice == "update") StartUpdate(r);
+        }
+
+        string AskWithDialog(Updater.Release r)
+        {
+            using (UpdateDialog d = new UpdateDialog(theme, r, Settings.Get("update.auto") != "off"))
+            {
+                d.Icon = Icon;
+                d.ShowDialog(Visible ? this : null);
+                Settings.Set("update.auto", d.AutoCheck ? "on" : "off");
+                return d.Choice;
+            }
+        }
+
+        // Downloads the installer (installed copy) or the portable zip (unpacked) in the background.
+        void StartUpdate(Updater.Release r)
+        {
+            bool installed = Updater.Installed(UpdateAppDir);
+            string name = installed ? Updater.SetupAsset : Updater.PortableAsset;
+            Updater.Asset a = r.Find(name);
+            if (a == null) { Tell("Version " + r.Version + " has no " + name + " to download."); return; }
+            if (!installed && !Writable(UpdateAppDir))
+            {
+                Tell("The mixer cannot write to its own folder (" + UpdateAppDir + "), so it cannot update itself there.");
+                return;
+            }
+            updateBusy = true;
+            tray.Text = "Downloading version " + r.Version + "...";
+            string folder = Path.Combine(Path.GetTempPath(), "BetterVolumeMixer-update");
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                MethodInvoker done;
+                try
+                {
+                    if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                    string path = Updater.Download(a, folder, null);
+                    string newExe = null;
+                    if (!installed)
+                    {
+                        string staging = Path.Combine(folder, "new");
+                        System.IO.Compression.ZipFile.ExtractToDirectory(path, staging);
+                        newExe = Path.Combine(staging, "BetterVolumeMixer", Updater.ExeName);
+                        if (!File.Exists(newExe)) throw new IOException(name + " has no BetterVolumeMixer\\" + Updater.ExeName + " in it.");
+                    }
+                    done = delegate { InstallUpdate(r, folder, installed ? path : null, newExe); };
+                }
+                catch (Exception ex)
+                {
+                    done = delegate
+                    {
+                        updateBusy = false;
+                        tray.Text = App.Name;
+                        Tell("Could not download version " + r.Version + ":\n" + ex.Message);
+                    };
+                }
+                try { BeginInvoke(done); } catch (InvalidOperationException) { }
+            });
+        }
+
+        // Downloaded: once agreed to, the helper starts and the mixer closes.
+        void InstallUpdate(Updater.Release r, string folder, string setup, string newExe)
+        {
+            updateBusy = false;
+            tray.Text = App.Name;
+            string ask = "Version " + r.Version + " is downloaded.\n\nThe mixer will close, update itself and start again." +
+                         (setup != null ? "\nWindows will ask you to allow the installer." : "");
+            if (!Confirm(ask))
+            {
+                try { Directory.Delete(folder, true); } catch (Exception) { }
+                return;
+            }
+            try
+            {
+                string script = Path.Combine(folder, "update.ps1");
+                File.WriteAllText(script, Updater.HelperScript(ProcessId, UpdateAppDir, setup, newExe, r.Version, RelaunchAfterUpdate, HelperVisible),
+                                  new System.Text.UTF8Encoding(true));
+                RunHelper(script);
+            }
+            catch (Exception ex)
+            {
+                Tell("Could not start the update:\n" + ex.Message);
+                return;
+            }
+            ExitForUpdate();
+        }
+
+        static bool Writable(string folder)
+        {
+            try
+            {
+                string probe = Path.Combine(folder, ".write-test-" + ProcessId);
+                File.WriteAllText(probe, "");
+                File.Delete(probe);
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
 
         // ---- right-click menus ----
         // As in SndVol, they open Windows' own dialogs: a device's Properties (where it is renamed,
@@ -649,10 +844,16 @@ namespace BetterMixer
         void SetUpTray()
         {
             ToolStripMenuItem open = new ToolStripMenuItem("Open Volume Mixer", null, delegate { ShowMixer(); });
+            updateItem = new ToolStripMenuItem("Check for updates", null, delegate
+            {
+                if (pendingRelease != null) AskAndUpdate(pendingRelease);
+                else CheckForUpdate(true);
+            });
             open.Font = new Font(trayMenu.Font, FontStyle.Bold);
             trayMenu.Items.Add(open);
             startItem = new ToolStripMenuItem("Start with Windows", null, delegate { ToggleStartWithWindows(); });
             trayMenu.Items.Add(startItem);
+            trayMenu.Items.Add(updateItem);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(new ToolStripMenuItem("Exit", null, delegate { Close(); }));
             trayMenu.ShowImageMargin = false;

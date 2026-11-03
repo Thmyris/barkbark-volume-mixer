@@ -82,6 +82,33 @@ you disagree.
     window's, the taskbar's, the tray's and the installer's (`assets\app.ico`, 16 to 256 px); the
     README shows `docs\logo.png`. The tray used SndVol's speaker before.
 
+22. **Updates, like BBVideoCutter's** (at your request, 2026-11-03). The mixer looks up the latest
+    release of `Thmyris/better-volume-mixer` on GitHub a minute after it starts and then once a day
+    (checked hourly), while it runs, also in the tray; "Check for updates" in the tray menu looks
+    at once. Nothing is installed unless you say so.
+    - **The offer:** the daily check shows a tray notification and turns the tray item into "Update
+      to version X", instead of a window over what you are doing. Clicking either, or "Check for
+      updates", opens the dialog: the version, what's new (the release notes), "Update now",
+      "Later", "Skip this version" (the daily check then stays quiet about it), and "Check for
+      updates automatically".
+    - **The update:** an installed copy downloads `BetterVolumeMixer-Setup.exe`; a portable copy
+      downloads `BetterVolumeMixer-Portable.zip` and unpacks it. After you agree, a PowerShell
+      helper with a small progress window starts outside the mixer's job, waits for the mixer to
+      close, then runs the installer silently (`/VERYSILENT /RELAUNCH=1`; it starts the mixer
+      again) or puts the new exe in place of the portable one (the old one back if that fails) and
+      starts it. The installer needs admin rights, so Windows asks once.
+    - **The private repository:** GitHub answers an anonymous request for a private repository's
+      releases with "not found". The mixer then asks again with the GitHub CLI's token
+      (`gh auth token`), so updates work on a computer signed in to `gh` with access to the repo,
+      like yours. Anyone else gets no updates until the repository (or a public copy of its
+      releases) is public.
+    - A copy in the source tree (`bin` next to `src`) never looks by itself; "Check for updates"
+      there says to use git and `build.ps1`.
+    - Tested against a stand-in for GitHub on 127.0.0.1 that answers like the private repo: the
+      retry with the token, the tray offer, skip, "Update now" for a portable and an installed
+      copy, and the helper swapping the exe for real in a scratch folder. Not tested: a real
+      GitHub release (there is none yet) and the installer run by the helper.
+
 ## Technology
 
 4. **C# WinForms on .NET Framework 4.8, built with the `csc.exe` that ships with Windows.** This

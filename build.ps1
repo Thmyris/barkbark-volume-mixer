@@ -9,9 +9,10 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $bin = Join-Path $root 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
 
-$app = @('App.cs', 'CoreAudio.cs', 'AppInfo.cs', 'Mixer.cs', 'Theme.cs', 'ChannelStrip.cs', 'TopBar.cs', 'Startup.cs', 'Settings.cs', 'DeviceGain.cs', 'MixerForm.cs') |
+$app = @('App.cs', 'Updater.cs', 'UpdateDialog.cs', 'CoreAudio.cs', 'AppInfo.cs', 'Mixer.cs', 'Theme.cs', 'ChannelStrip.cs', 'TopBar.cs', 'Startup.cs', 'Settings.cs', 'DeviceGain.cs', 'MixerForm.cs') |
     ForEach-Object { Join-Path $root "src\$_" }
-$refs = @('/r:System.Drawing.dll', '/r:System.Windows.Forms.dll')
+$refs = @('/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Web.Extensions.dll',
+          '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll')
 
 # A running copy (it stays in the tray) keeps its exe locked, but a locked file can still be
 # renamed. Move it aside so the new build can be written; the running copy keeps its old file.
@@ -32,7 +33,7 @@ if ($LASTEXITCODE -ne 0) { throw "csc failed building BetterVolumeMixer.exe" }
 
 if ($Tests) {
     $t = Join-Path $root 'tests'
-    & $csc /nologo /target:winexe $refs "/out:$bin\MixerTests.exe" $app "$t\QuietWindows.cs" "$t\MixerTests.cs"
+    & $csc /nologo /target:winexe $refs "/out:$bin\MixerTests.exe" $app "$t\QuietWindows.cs" "$t\FakeGitHub.cs" "$t\MixerTests.cs"
     if ($LASTEXITCODE -ne 0) { throw "csc failed building MixerTests.exe" }
     & $csc /nologo /target:winexe "/out:$bin\MixerProbe.exe" (Join-Path $root 'src\CoreAudio.cs') "$t\Probe.cs"
     if ($LASTEXITCODE -ne 0) { throw "csc failed building MixerProbe.exe" }

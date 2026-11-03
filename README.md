@@ -52,6 +52,10 @@ that.
 
 ## Use
 
+It updates itself from this repository's GitHub releases: once a day it says so in the tray when
+there is a newer version, and "Check for updates" in the tray menu looks at once. The repository is
+private, so this works on a computer signed in to the GitHub CLI (`gh auth login`).
+
 Build (needs only the `csc.exe` of .NET Framework 4, which ships with Windows 10):
 
 ```powershell
