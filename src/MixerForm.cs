@@ -144,6 +144,8 @@ namespace BetterMixer
             vbar.ValueChanged += delegate { LayoutStrips(); };
             appsCol.Resize += delegate { LayoutStrips(); };
             appsCol.Controls.Add(viewport);
+            dropMark.Visible = false;
+            viewport.Controls.Add(dropMark);
             appsCol.Controls.Add(hbar);
             appsCol.Controls.Add(vbar);
             appsCol.Controls.Add(appsHeader);
@@ -297,6 +299,7 @@ namespace BetterMixer
             deviceCol.Padding = Padding.Empty;
             deviceStrip.Rows = rowsLook;
             foreach (ChannelStrip s in strips.Values) s.Rows = rowsLook;
+            UpdateMoveItems(order);
             lookButton.RowsShown = rowsLook;
             SetTip(lookButton, lookButton.Tip);
             ApplySizes();
@@ -786,6 +789,84 @@ namespace BetterMixer
             Refit();
         }
 
+        // ---- the order of the apps ----
+        // A channel is moved by dragging its icon or name, or with "Move left/right" ("up/down" in
+        // rows) in its menu. The order is kept by Mixer (settings.txt "order").
+
+        readonly Panel dropMark = new Panel();   // where a dragged channel would go
+        internal bool DropMarkShown { get { return dropMark.Visible; } }
+
+        // The insertion place (0 to the number of channels) nearest the screen point.
+        int DropIndex(Point screen)
+        {
+            if (order.Count == 0) return 0;
+            Point p = viewport.PointToClient(screen);
+            double at = rowsLook ? (p.Y - order[0].Top) / (double)ChannelStrip.RowHeight()
+                                 : (p.X - order[0].Left) / (double)StripWidth;
+            return Math.Max(0, Math.Min(order.Count, (int)Math.Floor(at + 0.5)));
+        }
+
+        void ShowDropPlace(ChannelStrip s, Point screen)
+        {
+            int at = DropIndex(screen), w = Px(3);
+            if (order.Count == 0) return;
+            Rectangle r = rowsLook
+                ? new Rectangle(0, order[0].Top + at * ChannelStrip.RowHeight() - w / 2, viewport.ClientSize.Width, w)
+                : new Rectangle(order[0].Left + at * StripWidth - w / 2, 0, w, viewport.ClientSize.Height);
+            dropMark.BackColor = theme.Accent;
+            dropMark.Bounds = r;
+            dropMark.Visible = true;
+            dropMark.BringToFront();
+        }
+
+        // Moves the channel to place "to" among the channels shown, and keeps the new order.
+        internal void MoveChannel(ChannelStrip s, int to)
+        {
+            int from = order.IndexOf(s);
+            if (from < 0 || to < 0 || to >= order.Count || to == from) return;
+            List<AppGroup> shown = new List<AppGroup>();
+            foreach (ChannelStrip x in order) shown.Add(GroupFor(x));
+            if (shown.Contains(null)) return;
+            AppGroup moved = shown[from];
+            shown.RemoveAt(from);
+            shown.Insert(to, moved);
+            // Hidden channels keep their places; the shown ones fill the places shown ones had.
+            List<AppGroup> all = new List<AppGroup>(mixer.Groups);
+            int k = 0;
+            for (int i = 0; i < all.Count; i++)
+                if (shown.Contains(all[i])) all[i] = shown[k++];
+            List<string> keys = new List<string>();
+            foreach (AppGroup g in all) if (!keys.Contains(Mixer.OrderKey(g))) keys.Add(Mixer.OrderKey(g));
+            // Apps not running now keep their places too: each goes after the key it followed before.
+            List<string> saved = Mixer.SavedOrder();
+            for (int i = 0; i < saved.Count; i++)
+            {
+                if (keys.Contains(saved[i])) continue;
+                int after = -1;
+                for (int j = i - 1; j >= 0 && after < 0; j--) after = keys.IndexOf(saved[j]);
+                keys.Insert(after + 1, saved[i]);
+            }
+            Settings.Set("order", string.Join("\t", keys.ToArray()));
+            try { PollNow(); } catch (Exception ex) { Log.Write(ex); }
+            s.Focus();
+            ScrollIntoView(s);
+        }
+
+        void UpdateMoveItems(List<ChannelStrip> shown)
+        {
+            for (int i = 0; i < shown.Count; i++)
+            {
+                ContextMenuStrip m = shown[i].ContextMenuStrip;
+                if (m == null) continue;
+                ToolStripItem back = m.Items["moveback"], next = m.Items["movenext"];
+                if (back == null || next == null) continue;
+                back.Text = rowsLook ? "Move up" : "Move left";
+                next.Text = rowsLook ? "Move down" : "Move right";
+                back.Enabled = i > 0;
+                next.Enabled = i < shown.Count - 1;
+            }
+        }
+
         internal void SetAppHidden(ChannelStrip s, bool hide)
         {
             AppGroup g = GroupFor(s);
@@ -1128,6 +1209,7 @@ namespace BetterMixer
             }
 
             UpdateHiddenButton();   // a hidden app may have come or gone
+            UpdateMoveItems(next);
 
             bool changed = next.Count != order.Count;
             for (int i = 0; !changed && i < next.Count; i++) changed = !ReferenceEquals(next[i], order[i]);
@@ -1149,6 +1231,12 @@ namespace BetterMixer
             original.Name = "original";
             items.Add(original);
             items.Add(new ToolStripSeparator());
+            ToolStripMenuItem back = new ToolStripMenuItem("Move left", null, delegate { MoveChannel(s, order.IndexOf(s) - 1); });
+            back.Name = "moveback";
+            ToolStripMenuItem next = new ToolStripMenuItem("Move right", null, delegate { MoveChannel(s, order.IndexOf(s) + 1); });
+            next.Name = "movenext";
+            items.Add(back);
+            items.Add(next);
             ToolStripMenuItem hide = new ToolStripMenuItem("Hide", null, delegate
             {
                 AppGroup g = GroupFor(s);
@@ -1243,6 +1331,15 @@ namespace BetterMixer
                 if (g != null) g.SetMute(s.Muted);
             };
             s.Enter += delegate { ScrollIntoView(s); };
+            s.Reorderable = true;
+            s.ReorderMove += ShowDropPlace;
+            s.ReorderDrop += delegate(ChannelStrip x, Point p)
+            {
+                dropMark.Visible = false;
+                int from = order.IndexOf(x), at = DropIndex(p);
+                if (from >= 0) MoveChannel(x, at > from ? at - 1 : at);
+            };
+            s.ReorderCancel += delegate { dropMark.Visible = false; };
             viewport.Controls.Add(s);
             return s;
         }

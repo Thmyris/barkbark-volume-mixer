@@ -11,6 +11,7 @@ First release.
 - Output devices as clickable tiles: a click makes one the Windows default. Right-click for
   its Properties (to rename it), or to hide it from the mixer.
 - A volume for headsets Windows cannot set (the Arctis Nova Pro Wireless), on top of their dial.
-- Rename any app's channel; names last across restarts and app updates.
+- Rename, hide or reorder app channels (drag them, or use the right-click menu); all of it
+  lasts across restarts and app updates.
 - Two looks: columns, or one row per app.
 - Lives in the tray, can start with Windows, and updates itself from these releases.

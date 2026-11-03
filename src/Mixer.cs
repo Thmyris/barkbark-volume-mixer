@@ -531,6 +531,7 @@ namespace BetterMixer
             NameRoles(result);
             foreach (AppGroup g in result) ApplyCustomName(g);
             foreach (AppGroup g in result) g.Hidden = IsHidden(g);
+            ApplySavedOrder(result);
 
             Dictionary<string, int> nameCount = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
             foreach (AppGroup g in result)
@@ -634,6 +635,33 @@ namespace BetterMixer
                     if (role.Length > 0) return role;
                 }
             return "";
+        }
+
+        // ---- the user's order ----
+        // Kept in settings.txt as "order": the channels' order keys, tab-separated. A channel in the
+        // list takes its place there; the others follow in the order they appeared, so a new app
+        // goes at the end. The key is the name the mixer gives the app before a rename and
+        // numbering ("Discord (voice)"), which stays the same across restarts and updates.
+
+        public static string OrderKey(AppGroup g) { return g.IsSystem ? "system-sounds" : g.Original; }
+
+        public static List<string> SavedOrder()
+        {
+            string v = Settings.Get("order");
+            return v == null ? new List<string>() : new List<string>(v.Split(new char[] { '\t' }, StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        static void ApplySavedOrder(List<AppGroup> groups)
+        {
+            List<string> saved = SavedOrder();
+            if (saved.Count == 0) return;
+            Dictionary<AppGroup, int> rank = new Dictionary<AppGroup, int>();
+            for (int i = 0; i < groups.Count; i++)
+            {
+                int at = saved.IndexOf(OrderKey(groups[i]));
+                rank[groups[i]] = (at >= 0 ? at : saved.Count + i) * 1000 + i;   // the old order breaks ties
+            }
+            groups.Sort(delegate(AppGroup a, AppGroup b) { return rank[a].CompareTo(rank[b]); });
         }
 
         // Hidden channels are kept the same way as names: "hide.<app name>|<role>=1".

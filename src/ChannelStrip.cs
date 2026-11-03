@@ -254,6 +254,17 @@ namespace BetterMixer
             if (dimmed) using (SolidBrush b = new SolidBrush(Color.FromArgb(150, theme.Back))) g.FillRectangle(b, ClientRectangle);
         }
 
+        // ---- dragging the channel to another place ----
+        // Pressing on the icon or the name and moving starts it; the window shows where it will go
+        // (ReorderMove) and moves it on release (ReorderDrop). Points are on the screen.
+        public bool Reorderable;
+        public event Action<ChannelStrip, Point> ReorderMove, ReorderDrop;
+        public event Action<ChannelStrip> ReorderCancel;
+        bool pressingHeader, reordering;
+        Point pressAt;
+
+        bool OnHeader(Point p) { return IconRect().Contains(p) || TitleRect().Contains(p); }
+
         // Where the name is drawn, for the box that edits it.
         public Rectangle TitleBounds { get { return TitleRect(); } }
 
@@ -418,6 +429,13 @@ namespace BetterMixer
                 Invalidate(MuteRect());
                 return;
             }
+            if (Reorderable && OnHeader(e.Location))
+            {
+                pressingHeader = true;
+                pressAt = e.Location;
+                Capture = true;
+                return;
+            }
             if (!levelLocked && OnSlider(e.Location))
             {
                 dragging = true;
@@ -429,6 +447,17 @@ namespace BetterMixer
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (pressingHeader)
+            {
+                Size d = SystemInformation.DragSize;
+                if (!reordering && (Math.Abs(e.X - pressAt.X) > d.Width || Math.Abs(e.Y - pressAt.Y) > d.Height))
+                {
+                    reordering = true;
+                    Cursor = rows ? Cursors.SizeNS : Cursors.SizeWE;
+                }
+                if (reordering && ReorderMove != null) ReorderMove(this, PointToScreen(e.Location));
+                return;
+            }
             if (dragging)
             {
                 int pct = PercentAt(e.Location);
@@ -447,6 +476,15 @@ namespace BetterMixer
         {
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left) return;
+            if (pressingHeader)
+            {
+                bool moved = reordering;
+                pressingHeader = reordering = false;
+                Capture = false;
+                Cursor = Cursors.Default;
+                if (moved && ReorderDrop != null) ReorderDrop(this, PointToScreen(e.Location));
+                return;
+            }
             if (pressingMute)
             {
                 pressingMute = false;
@@ -466,6 +504,13 @@ namespace BetterMixer
             base.OnMouseCaptureChanged(e);
             if (!Capture)
             {
+                if (pressingHeader)
+                {
+                    bool moved = reordering;
+                    pressingHeader = reordering = false;
+                    Cursor = Cursors.Default;
+                    if (moved && ReorderCancel != null) ReorderCancel(this);
+                }
                 dragging = false;
                 if (pressingMute) { pressingMute = false; Invalidate(MuteRect()); }
             }

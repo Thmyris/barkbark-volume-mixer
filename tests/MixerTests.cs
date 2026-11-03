@@ -123,6 +123,7 @@ static class MixerTests
             Step("menus", TestMenus);
             Step("hide device", TestHideDevice);
             Step("hide app", TestHideApp);
+            Step("reorder", TestReorder);
             Step("rename", TestRename);
             Step("updates", TestUpdates);
             Step("snapshot", TestSnapshot);
@@ -1534,6 +1535,74 @@ static class MixerTests
         });
         Check("hide app", "Show brings it back for good; with nothing hidden the eye button goes", back == "True True False False", back);
         StopProbe("HB");
+    }
+
+    // Moving app channels: with the menu and by dragging the name. The order is saved, so an app
+    // that starts again takes its place back.
+    static void TestReorder()
+    {
+        Ui(delegate { Settings.Remove("order"); return 0; });
+        int a = StartProbe("OA", "BVM Order A", Guid.Empty);
+        long ms;
+        WaitUntil(delegate { return StripOf(a) != null; }, 2000, out ms);
+        int b = StartProbe("OB", "BVM Order B", Guid.Empty);
+        WaitUntil(delegate { return StripOf(b) != null; }, 2000, out ms);
+        Func<int, int> at = delegate(int pid) { return Ui(delegate { return form.Strips.IndexOf(StripOf(pid)); }); };
+        int ia = at(a), ib = at(b), count = Ui(delegate { return form.Strips.Count; });
+        Check("reorder", "a new app goes at the end", ia >= 0 && ib == ia + 1 && ib == count - 1, ia + " " + ib + " of " + count);
+
+        string items = Ui(delegate
+        {
+            ContextMenuStrip first = form.Strips[0].ContextMenuStrip, last = StripOf(b).ContextMenuStrip;
+            return first.Items["moveback"].Enabled + " " + first.Items["movenext"].Enabled + " " + last.Items["movenext"].Enabled + " " + last.Items["moveback"].Text;
+        });
+        Check("reorder", "the first can't move left and the last can't move right", items == "False True False Move left", items);
+        Ui(delegate { MenuItemOf(StripOf(b).ContextMenuStrip, "Move left").PerformClick(); return 0; });
+        string saved = Ui(delegate { return Settings.Get("order") ?? ""; });
+        Check("reorder", "Move left puts it before the one it followed, and saves the order",
+            at(b) == ia && at(a) == ia + 1 && saved.IndexOf("BVM Order B") >= 0 && saved.IndexOf("BVM Order B") < saved.IndexOf("BVM Order A"),
+            at(b) + " " + at(a) + " '" + saved.Replace('\t', ',') + "'");
+        string rowsText = Ui(delegate
+        {
+            form.SetLook(true);
+            string t = StripOf(a).ContextMenuStrip.Items["moveback"].Text + "/" + StripOf(a).ContextMenuStrip.Items["movenext"].Text;
+            form.SetLook(false);
+            return t;
+        });
+        Check("reorder", "in the rows look the items say up and down", rowsText == "Move up/Move down", rowsText);
+
+        // Moved to the front, then started again: it comes back at the front, not at the end.
+        Ui(delegate { form.MoveChannel(StripOf(a), 0); return 0; });
+        Check("reorder", "it can go in front of System Sounds", at(a) == 0, at(a).ToString());
+        StopProbe("OA");
+        WaitUntil(delegate { return Ui(delegate { return GroupOf(a) == null; }); }, 3000, out ms);
+        a = StartProbe("OA2", "BVM Order A", Guid.Empty);
+        WaitUntil(delegate { return StripOf(a) != null; }, 2000, out ms);
+        Check("reorder", "an app that starts again takes its saved place", at(a) == 0, at(a) + " of " + Ui(delegate { return form.Strips.Count; }));
+
+        // Drag A by its name to just past B.
+        IntPtr h = Ui(delegate { return StripOf(a).Handle; });
+        Point press = Ui(delegate { Rectangle t = StripOf(a).TitleBounds; return new Point(t.Left + t.Width / 2, t.Top + t.Height / 2); });
+        Point past = Ui(delegate
+        {
+            ChannelStrip sa = StripOf(a), sb = StripOf(b);
+            return sa.PointToClient(sb.PointToScreen(new Point(sb.Width - 4, press.Y)));
+        });
+        int before = at(b);
+        PostMessage(h, WM_LBUTTONDOWN, new IntPtr(MK_LBUTTON), LParam(press));
+        PostMessage(h, WM_MOUSEMOVE, new IntPtr(MK_LBUTTON), LParam(new Point(press.X + 20, press.Y)));
+        PostMessage(h, WM_MOUSEMOVE, new IntPtr(MK_LBUTTON), LParam(past));
+        bool mark = Ui(delegate { return form.DropMarkShown; });
+        PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, LParam(past));
+        bool moved = WaitUntil(delegate { return at(a) == before; }, 1000, out ms);
+        bool markGone = Ui(delegate { return !form.DropMarkShown; });
+        Check("reorder", "dragging the name shows where it goes, and drops it there", mark && moved && markGone && at(b) == before - 1,
+            "mark " + mark + ", A at " + at(a) + ", B at " + at(b) + " (B was " + before + "), mark gone " + markGone);
+        SaveSnapshot("snapshot-reorder.png");
+
+        StopProbe("OA2");
+        StopProbe("OB");
+        Ui(delegate { Settings.Remove("order"); return 0; });
     }
 
     static ToolStripItem MenuItemOf(ContextMenuStrip m, string text)

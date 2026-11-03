@@ -298,6 +298,14 @@ you disagree.
       device is hidden. Clicking it shows the hidden ones, dimmed, with "Show" in their menus in
       place of "Hide"; clicking it again hides them. "Show" brings one back for good; with nothing
       hidden left, the button goes. It replaced the device menu's "Show hidden devices" list.
+    - **Reordering apps** (at your request, 2026-11-03): drag a channel by its icon or name (the
+      slider still sets the level), and an accent bar shows where it will land; or use "Move
+      left/right" ("Move up/down" in the rows look) in its menu. The order is kept in
+      `settings.txt` as `order`, a tab-separated list of the names the mixer gives the apps before
+      a rename and numbering ("Discord (voice)"), so a rename doesn't lose the place. An app that
+      starts again takes its saved place; an app not in the list goes at the end, as before.
+      Apps not running when you move another keep their places in the list. System Sounds can be
+      moved too. Two copies of one app ("mpv", "mpv (2)") share one place.
     - **An `.ico` file a session names is drawn from its largest frame**, scaled down (at your
       request, 2026-11-03). WhatsApp's icon looked cut off because the watcher's
       `slider-icon.ico` had every small frame cropped; only its 256 px frame was right. .NET's
@@ -369,6 +377,9 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   "Discord (voice)";
 - hiding a device and an app (kept across the app starting again), the eye button showing them
   dimmed with "Show", and going when nothing is hidden (`tests\out\snapshot-hidden.png`);
+- reordering apps: a new app at the end, the menu's Move items (disabled at the ends, up/down in
+  rows), the order saved and kept when an app starts again, and a drag by the name with the
+  drop bar shown (`tests\out\snapshot-reorder.png`);
 - the device tiles: one per device, the shown one and the default one marked; a click asking
   Windows to make that device the default (recorded, not sent) and showing it;
 - the row look: switched by its button with the centre kept, every channel a row, the device's
