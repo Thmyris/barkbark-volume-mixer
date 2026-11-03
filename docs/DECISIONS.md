@@ -318,8 +318,14 @@ you disagree.
       area's corner; a maximized one is maximized there, a minimized one is restored. The window
       is the top one the taskbar would list, of the channel's processes and of the ones they came
       from with the same exe (Discord's and Vivaldi's sound comes from helpers whose parent has
-      the window), else of any process with that exe; a Store app's frame counts by the window in
-      it. An app with no window open (closed to the tray, a service, System Sounds) is left alone.
+      the window; a WebView2 app's helpers come from the app's own exe, which counts too), else of
+      any process with that exe; a Store app's frame counts by the window in it. An app closed to
+      the tray (WhatsApp, ShareX, TeamViewer) has its hidden main window shown, as it was last
+      (maximized if it was): hidden, unowned, with a title, a title bar, a system menu and a
+      real size, which none of the other hidden windows apps keep has (IME, GDI+, DDE, a tray
+      icon's). It is never done by starting the app again or clicking its tray icon (a tray click
+      can mean something else: in ShareX it can start a capture). An app with no such window (a
+      service, System Sounds) is left alone.
       The double-click is counted by the channel itself, so quick clicks on the slider and mute
       button still each count once.
     - **An `.ico` file a session names is drawn from its largest frame**, scaled down (at your
@@ -398,8 +404,10 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   drop bar shown (`tests\out\snapshot-reorder.png`);
 - a double-click on an app's name picking that app's window (a probe's window that can't be
   seen or activated; the bringing itself is recorded, not done), and not on the slider, on two
-  slow clicks, or on System Sounds; placing a window on another screen (worked out on made-up
-  screens; a real move is tried only when there is a second screen);
+  slow clicks, or on System Sounds; an app closed to the tray (a probe whose window is never
+  shown) having its hidden window picked and shown; placing a window on another screen (worked
+  out on made-up screens; with a second screen, the probe's unseen window is really moved onto
+  it, never onto the primary one);
 - the device tiles: one per device, the shown one and the default one marked; a click asking
   Windows to make that device the default (recorded, not sent) and showing it;
 - the row look: switched by its button with the centre kept, every channel a row, the device's

@@ -1695,6 +1695,9 @@ static class MixerTests
 
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr hwnd, out int pid);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, int flags);
+    const int SWP_NOSIZE = 0x1, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
 
     // A double-click on an app's channel brings its window forward, onto the mixer's screen. The
@@ -1764,19 +1767,52 @@ static class MixerTests
             Check("open app", "a window moved to another screen keeps its place and size as far as they fit",
                 p1 == new Rectangle(2020, 50, 800, 600) && p2 == b && p3 == new Rectangle(2400, 80, 800, 600), p1 + " " + p2 + " " + p3);
 
-            // A real move, when there is a second screen: the probe's window (unseen) goes onto it.
-            Screen[] all = Screen.AllScreens;
-            if (all.Length > 1 && brought != IntPtr.Zero)
+            // A real move, when there is a second screen. The probe's window (unseen, click-through,
+            // never activated) is parked off-screen below the primary screen, so that counts as
+            // the screen it is on, and is moved onto a secondary screen: never onto the primary.
+            Screen second = null;
+            foreach (Screen sc in Screen.AllScreens) if (!sc.Primary) { second = sc; break; }
+            if (second != null && brought != IntPtr.Zero)
             {
-                Screen from = Screen.FromHandle(brought), to = all[0].DeviceName == from.DeviceName ? all[1] : all[0];
-                AppWindow.Bring(brought, to, false);
-                RECT r;
-                GetWindowRect(brought, out r);
-                Rectangle got = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
-                Check("open app", "the window really moves onto the other screen", to.WorkingArea.Contains(got), got + " in " + to.WorkingArea);
+                Rectangle prim = Screen.PrimaryScreen.Bounds;
+                SetWindowPos(brought, IntPtr.Zero, prim.X + 100, SystemInformation.VirtualScreen.Bottom + 200, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                Screen from = Screen.FromHandle(brought);
+                if (from.Primary)
+                {
+                    AppWindow.Bring(brought, second, false);
+                    RECT r;
+                    GetWindowRect(brought, out r);
+                    Rectangle got = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+                    // 2 px of slack: the probe isn't DPI-aware, so its coordinates are scaled and rounded.
+                    Rectangle area = second.WorkingArea;
+                    area.Inflate(2, 2);
+                    Check("open app", "the window really moves onto the other screen (a secondary one)",
+                        area.Contains(got) && !got.IntersectsWith(prim), got + " in " + second.WorkingArea);
+                }
+                else Info("open app: the parked window did not count as on the primary screen, so the real move was not tried");
             }
             else Info("open app: one screen only, so moving a window between screens was not tried for real");
             StopProbe("W");
+
+            // An app closed to the tray: its hidden main window is the one brought, and bringing
+            // shows it (here without activating; the probe's window stays unseen).
+            calls = 0;
+            brought = IntPtr.Zero;
+            int tray = StartProbe("WH", "BVM Hidden Window Probe", Guid.Empty, Guid.Empty, null, "--hidden-window");
+            WaitUntil(delegate { return StripOf(tray) != null; }, 2000, out ms);
+            h = Ui(delegate { return StripOf(tray).Handle; });
+            twice(name);
+            owner = 0;
+            if (brought != IntPtr.Zero) GetWindowThreadProcessId(brought, out owner);
+            bool wasHidden = brought != IntPtr.Zero && !IsWindowVisible(brought);
+            Check("open app", "for an app closed to the tray, its hidden main window is the one brought",
+                calls == 1 && owner == tray && wasHidden, calls + " calls, window of PID " + owner + " (probe " + tray + "), hidden " + wasHidden);
+            if (brought != IntPtr.Zero)
+            {
+                AppWindow.Bring(brought, Screen.FromHandle(brought), false);
+                Check("open app", "bringing it shows it", IsWindowVisible(brought), "");
+            }
+            StopProbe("WH");
         }
         finally
         {

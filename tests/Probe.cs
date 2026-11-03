@@ -10,8 +10,8 @@
 //       With a child tag it then starts a child probe ("hold <dir> <child-tag> <name>"), as an app
 //       starts a helper process: same name, a grouping of its own.
 //   Any of these may carry "--" arguments: "--load=<dll>" loads that DLL; "--window" gives the
-//   hold probe a window that can't be seen or activated; the others only show in the command
-//   line. They let a probe look like Discord's voice and sounds processes.
+//   hold probe a window that can't be seen or activated, "--hidden-window" the same window never
+//   shown (an app closed to the tray); the others only show in the command line. They let a probe look like Discord's voice and sounds processes.
 //   MixerProbe.exe tone <dir> <tag> <device-id> <amplitude> <seconds>
 //       Makes sound: a 440 Hz sine with the given peak (0-1) on that one device, for the meter
 //       tests. run_tests.ps1 only ever names a device whose name the user gave (-SoundDevice).
@@ -53,7 +53,11 @@ static class Probe
             foreach (string a in args)
             {
                 if (a.StartsWith("--load=", StringComparison.Ordinal)) LoadLibraryW(a.Substring(7));
-                else if (a == "--window") withWindow = true;
+                else if (a == "--window" || a == "--hidden-window")
+                {
+                    withWindow = true;
+                    windowHidden = a == "--hidden-window";
+                }
                 else if (!a.StartsWith("--", StringComparison.Ordinal)) rest.Add(a);
             }
             args = rest.ToArray();
@@ -234,7 +238,8 @@ static class Probe
     // "--window": a top-level window with a title, for the test that a double-click brings an app's
     // window forward. It can never be seen, clicked or activated: fully transparent, click-through,
     // no-activate, a tool window (no taskbar button), and placed beyond the right edge of the screens.
-    static bool withWindow;
+    // "--hidden-window": the same window never shown, as an app closed to the tray keeps it.
+    static bool withWindow, windowHidden;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr CreateWindowExW(int exStyle, string cls, string title, int style, int x, int y, int w, int h,
@@ -260,7 +265,7 @@ static class Probe
             IntPtr h = CreateWindowExW(WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, "STATIC", title,
                                        WS_OVERLAPPEDWINDOW, right + 200, 0, 400, 300, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA);
-            ShowWindow(h, SW_SHOWNOACTIVATE);
+            if (!windowHidden) ShowWindow(h, SW_SHOWNOACTIVATE);
             made.Set();
             Msg m;
             while (GetMessageW(out m, IntPtr.Zero, 0, 0) > 0)

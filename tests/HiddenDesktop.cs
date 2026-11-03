@@ -11,7 +11,7 @@
 // 5. clicks the X button (WM_SYSCOMMAND SC_CLOSE): with no taskbar to hide in, it must exit;
 // 6. starts a third copy and sets its exit event, as install.ps1 and uninstall.ps1 do; it must exit.
 // Prints one line: window_ms=<n> second_exit_ms=<n> second_code=<n> windows=<n> taskbar=<0|1>
-//                  x_closed=<0|1> exit_closed=<0|1> centered=<0|1> width=<px> height=<px> dpi=<n> title=<...>
+//                  x_closed=<0|1> exit_closed=<0|1> centered=<0|1> width=<px> height=<px> dpi=<n> hbar=<px> title=<...>
 //
 //   HiddenDesktop.exe hold <seconds> <exe> [args...]
 //
@@ -70,6 +70,8 @@ static class HiddenDesktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder sb, int max);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    const int SM_CYHSCROLL = 3;   // the sideways scroll bar's height, which the mixer adds past 10 apps
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
@@ -343,9 +345,9 @@ static class HiddenDesktop
             if (Start(cmd, out third) && WaitForWindow(third.dwProcessId, 10000) != IntPtr.Zero)
                 exitClosed = RequestExit(third.dwProcessId) && ExitsCleanly(third, 5000);
             return string.Format("window_ms={0} second_exit_ms={1} second_code={2} windows={3} taskbar={4} x_closed={5} " +
-                "exit_closed={6} centered={7} width={8} height={9} dpi={10} title={11}",
+                "exit_closed={6} centered={7} width={8} height={9} dpi={10} hbar={11} title={12}",
                 windowMs, secondMs, secondCode, windows, taskbar ? 1 : 0, xClosed ? 1 : 0, exitClosed ? 1 : 0, centered ? 1 : 0,
-                wr.Right - wr.Left, wr.Bottom - wr.Top, dpi, title);
+                wr.Right - wr.Left, wr.Bottom - wr.Top, dpi, GetSystemMetrics(SM_CYHSCROLL), title);
         }
         finally
         {

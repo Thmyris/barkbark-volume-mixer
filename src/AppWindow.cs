@@ -42,7 +42,8 @@ namespace BetterMixer
             public Rect Normal;
         }
 
-        const int GW_OWNER = 4, GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000;
+        const int GW_OWNER = 4, GWL_STYLE = -16, GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000;
+        const int WS_CHILD = 0x40000000, WS_CAPTION = 0x00C00000, WS_SYSMENU = 0x00080000;
         const int DWMWA_CLOAKED = 14, WPF_RESTORETOMAXIMIZED = 2;
         const int SW_SHOWNORMAL = 1, SW_SHOWMINIMIZED = 2, SW_SHOWMAXIMIZED = 3, SW_SHOWNOACTIVATE = 4, SW_RESTORE = 9;
         const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
@@ -50,10 +51,12 @@ namespace BetterMixer
         // Tests only: a probe's window is a tool window, so it gets no taskbar button.
         internal static bool TakeToolWindows = false;
 
-        // The window to bring: the top one (in z-order) that the taskbar would list, of the app's
-        // processes and of the ones they came from with the same exe (a Chromium or Electron app
-        // plays from a helper whose parent has the window); failing that, of any process running
-        // the same exe. IntPtr.Zero when there is none (System Sounds, a background service).
+        // The window to bring, from the app's processes and the ones they came from with the same
+        // exe (a Chromium or Electron app plays from a helper whose parent has the window; a WebView2
+        // app's helpers come from the app's own exe, which counts too); failing that, from any process
+        // running the same exe. The top one (in z-order) the taskbar would list; failing that, the
+        // app's hidden main window, as an app closed to the tray keeps it (shown as it is, never by
+        // starting the app again). IntPtr.Zero when there is none (System Sounds, a service).
         public static IntPtr Find(AppGroup g)
         {
             HashSet<int> pids = new HashSet<int>();
@@ -65,32 +68,51 @@ namespace BetterMixer
                 string exe = s.Proc.ExePath;
                 if (exe.Length == 0) continue;
                 exes.Add(exe);
+                bool webView = string.Equals(System.IO.Path.GetFileName(exe), "msedgewebview2.exe", StringComparison.OrdinalIgnoreCase);
                 foreach (int a in s.Proc.Ancestors())
                 {
-                    if (!string.Equals(ExeOf(a), exe, StringComparison.OrdinalIgnoreCase)) break;
-                    pids.Add(a);
+                    bool sameExe = string.Equals(ExeOf(a), exe, StringComparison.OrdinalIgnoreCase);
+                    if (sameExe || webView) pids.Add(a);   // a WebView2 app's own exe is the first other one
+                    if (!sameExe) break;
                 }
             }
-            IntPtr w = TopWindow(pids);
+            IntPtr w = TopWindow(pids, Listed);
+            if (w == IntPtr.Zero) w = TopWindow(pids, HiddenMain);
             if (w != IntPtr.Zero || exes.Count == 0) return w;
             HashSet<int> same = new HashSet<int>();
             foreach (Process p in Process.GetProcesses())
                 using (p)
                     if (!pids.Contains(p.Id) && exes.Contains(ExeOf(p.Id))) same.Add(p.Id);
-            return TopWindow(same);
+            w = TopWindow(same, Listed);
+            return w != IntPtr.Zero ? w : TopWindow(same, HiddenMain);
         }
 
-        static IntPtr TopWindow(HashSet<int> pids)
+        static IntPtr TopWindow(HashSet<int> pids, Func<IntPtr, bool> fits)
         {
             IntPtr found = IntPtr.Zero;
             if (pids.Count == 0) return found;
             EnumWindows(delegate(IntPtr h, IntPtr l)
             {
-                if (!Listed(h)) return true;
+                if (!fits(h)) return true;
                 if (OwnedBy(h, pids) || (ClassOf(h) == "ApplicationFrameWindow" && ChildOwnedBy(h, pids))) { found = h; return false; }
                 return true;
             }, IntPtr.Zero);
             return found;
+        }
+
+        // A main window an app hid (closed to the tray): hidden, unowned, not a tool window, with a
+        // title, a title bar and a system menu, and a real size. Apps keep many hidden windows (IME,
+        // GDI+, DDE, a tray icon's); none of those has all of this.
+        static bool HiddenMain(IntPtr h)
+        {
+            if (IsWindowVisible(h) || GetWindowTextLength(h) == 0 || GetWindow(h, GW_OWNER) != IntPtr.Zero) return false;
+            int style = GetWindowLong(h, GWL_STYLE), ex = GetWindowLong(h, GWL_EXSTYLE);
+            if ((style & WS_CHILD) != 0 || (style & (WS_CAPTION | WS_SYSMENU)) != (WS_CAPTION | WS_SYSMENU)) return false;
+            if ((ex & WS_EX_TOOLWINDOW) != 0 && (ex & WS_EX_APPWINDOW) == 0 && !TakeToolWindows) return false;
+            Placement p = new Placement();
+            p.Length = Marshal.SizeOf(typeof(Placement));
+            if (!GetWindowPlacement(h, ref p)) return false;
+            return p.Normal.Right - p.Normal.Left >= 200 && p.Normal.Bottom - p.Normal.Top >= 150;
         }
 
         // As the taskbar lists windows: shown, not cloaked (another virtual desktop, a suspended
@@ -141,7 +163,8 @@ namespace BetterMixer
         }
 
         // Moves the window onto the screen `to` when it is on another one (keeping its size, as far
-        // as it fits, and its place from the working area's corner), restores it when minimized, and,
+        // as it fits, and its place from the working area's corner), restores it when minimized,
+        // shows it when the app hid it (maximized if it was), and,
         // with activate, brings it to the front. A maximized window is maximized there.
         public static void Bring(IntPtr w, Screen to, bool activate)
         {
@@ -149,6 +172,7 @@ namespace BetterMixer
             p.Length = Marshal.SizeOf(typeof(Placement));
             if (GetWindowPlacement(w, ref p))
             {
+                bool hidden = !IsWindowVisible(w);   // closed to the tray; shown as it was last
                 bool minimized = IsIconic(w) || p.ShowCmd == SW_SHOWMINIMIZED;
                 bool maximized = minimized ? (p.Flags & WPF_RESTORETOMAXIMIZED) != 0 : p.ShowCmd == SW_SHOWMAXIMIZED;
                 Screen from = Screen.FromHandle(w);   // a minimized window's is where it was before
@@ -164,14 +188,15 @@ namespace BetterMixer
                     r.Offset(-shift.Width, -shift.Height);
                     p.Normal = new Rect { Left = r.Left, Top = r.Top, Right = r.Right, Bottom = r.Bottom };
                 }
-                if (move || minimized)
+                if (move || minimized || hidden)
                 {
-                    // A maximized window is first put at its new normal place, then maximized on
-                    // the screen it is on by then.
+                    // A maximized window that moves is first put at its new normal place, then
+                    // maximized on the screen it is on by then.
                     p.Flags = 0;
-                    p.ShowCmd = activate && !maximized ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE;
+                    if (maximized && !move) p.ShowCmd = SW_SHOWMAXIMIZED;
+                    else p.ShowCmd = activate && !maximized ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE;
                     SetWindowPlacement(w, ref p);
-                    if (maximized) ShowWindow(w, SW_SHOWMAXIMIZED);
+                    if (maximized && move) ShowWindow(w, SW_SHOWMAXIMIZED);
                 }
             }
             else if (IsIconic(w)) ShowWindow(w, SW_RESTORE);
