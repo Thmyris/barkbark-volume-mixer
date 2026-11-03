@@ -455,11 +455,36 @@ namespace BetterMixer
 
         // ---- input ----
 
+        // A double-click anywhere but on the slider and the mute button (the window brings the app
+        // forward). Counted here, since quick clicks on the slider and mute must each count as one.
+        public event Action<ChannelStrip> DoubleClicked;
+        int lastClickAt;
+        Point lastClickPoint;
+        bool clickPending;
+
+        bool SecondClick(Point p)
+        {
+            Size d = SystemInformation.DoubleClickSize;
+            bool second = clickPending && unchecked(Environment.TickCount - lastClickAt) <= SystemInformation.DoubleClickTime &&
+                          Math.Abs(p.X - lastClickPoint.X) <= d.Width / 2 && Math.Abs(p.Y - lastClickPoint.Y) <= d.Height / 2;
+            clickPending = !second;
+            lastClickAt = Environment.TickCount;
+            lastClickPoint = p;
+            return second;
+        }
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left || !Enabled) return;
             if (CanFocus) Focus();
+            bool onControl = MuteRect().Contains(e.Location) || (!levelLocked && OnSlider(e.Location));
+            if (onControl) clickPending = false;
+            else if (SecondClick(e.Location) && DoubleClicked != null)
+            {
+                DoubleClicked(this);
+                return;
+            }
             if (MuteRect().Contains(e.Location))
             {
                 pressingMute = true;
@@ -524,6 +549,7 @@ namespace BetterMixer
                 hoverHeader = false;
                 Cursor = Cursors.Default;
                 Invalidate();
+                if (moved) clickPending = false;   // a drag is not the first half of a double-click
                 if (moved && ReorderDrop != null) ReorderDrop(this, PointToScreen(e.Location));
                 return;
             }

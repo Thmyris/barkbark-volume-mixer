@@ -9,8 +9,9 @@
 //       and unmuted, because Windows remembers the last level per exe.
 //       With a child tag it then starts a child probe ("hold <dir> <child-tag> <name>"), as an app
 //       starts a helper process: same name, a grouping of its own.
-//   Any of these may carry "--" arguments: "--load=<dll>" loads that DLL; the others only show in
-//   the command line. They let a probe look like Discord's voice and sounds processes.
+//   Any of these may carry "--" arguments: "--load=<dll>" loads that DLL; "--window" gives the
+//   hold probe a window that can't be seen or activated; the others only show in the command
+//   line. They let a probe look like Discord's voice and sounds processes.
 //   MixerProbe.exe tone <dir> <tag> <device-id> <amplitude> <seconds>
 //       Makes sound: a 440 Hz sine with the given peak (0-1) on that one device, for the meter
 //       tests. run_tests.ps1 only ever names a device whose name the user gave (-SoundDevice).
@@ -52,6 +53,7 @@ static class Probe
             foreach (string a in args)
             {
                 if (a.StartsWith("--load=", StringComparison.Ordinal)) LoadLibraryW(a.Substring(7));
+                else if (a == "--window") withWindow = true;
                 else if (!a.StartsWith("--", StringComparison.Ordinal)) rest.Add(a);
             }
             args = rest.ToArray();
@@ -208,6 +210,7 @@ static class Probe
         if (name != null) own.SetDisplayName(name, ref ctx);
         if (grouping != Guid.Empty) own.SetGroupingParam(ref grouping, ref ctx);
 
+        if (withWindow) OpenWindow(name ?? tag);
         File.WriteAllText(ready + ".tmp", self.ToString(CultureInfo.InvariantCulture));
         File.Move(ready + ".tmp", ready);
         if (childTag != null)
@@ -226,6 +229,50 @@ static class Probe
         v.SetMasterVolume(1f, ref ctx);
         v.SetMute(false, ref ctx);
         return 0;
+    }
+
+    // "--window": a top-level window with a title, for the test that a double-click brings an app's
+    // window forward. It can never be seen, clicked or activated: fully transparent, click-through,
+    // no-activate, a tool window (no taskbar button), and placed beyond the right edge of the screens.
+    static bool withWindow;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateWindowExW(int exStyle, string cls, string title, int style, int x, int y, int w, int h,
+                                         IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, int key, byte alpha, int flags);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern int GetMessageW(out Msg m, IntPtr h, int min, int max);
+    [DllImport("user32.dll")] static extern bool TranslateMessage(ref Msg m);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref Msg m);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Msg { public IntPtr Hwnd; public int Message; public IntPtr WParam, LParam; public int Time, X, Y; }
+
+    static void OpenWindow(string title)
+    {
+        const int WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
+        const int WS_OVERLAPPEDWINDOW = 0x00CF0000, LWA_ALPHA = 2, SW_SHOWNOACTIVATE = 4;
+        ManualResetEvent made = new ManualResetEvent(false);
+        Thread t = new Thread(delegate()
+        {
+            int right = GetSystemMetrics(76) + GetSystemMetrics(78);   // the virtual screen's left + width
+            IntPtr h = CreateWindowExW(WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, "STATIC", title,
+                                       WS_OVERLAPPEDWINDOW, right + 200, 0, 400, 300, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA);
+            ShowWindow(h, SW_SHOWNOACTIVATE);
+            made.Set();
+            Msg m;
+            while (GetMessageW(out m, IntPtr.Zero, 0, 0) > 0)
+            {
+                TranslateMessage(ref m);
+                DispatchMessageW(ref m);
+            }
+        });
+        t.IsBackground = true;
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        made.WaitOne(5000);
     }
 
     // This process's session. A shared session reports the PID of the process that made it, so it

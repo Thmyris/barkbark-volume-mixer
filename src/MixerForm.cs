@@ -1349,8 +1349,25 @@ namespace BetterMixer
                 if (from >= 0) MoveChannel(x, at > from ? at - 1 : at);
             };
             s.ReorderCancel += delegate { dropMark.Visible = false; };
+            s.DoubleClicked += OpenApp;
             viewport.Controls.Add(s);
             return s;
+        }
+
+        // A double-click on an app's channel brings the app's window to the front, moved onto the
+        // mixer's screen when it is on another. Apps without a window (System Sounds, services) do nothing.
+        internal static Action<IntPtr, Screen> BringWindow = delegate(IntPtr w, Screen to) { AppWindow.Bring(w, to, true); };
+
+        void OpenApp(ChannelStrip s)
+        {
+            AppGroup g = GroupFor(s);
+            if (g == null || g.IsSystem) return;
+            try
+            {
+                IntPtr w = AppWindow.Find(g);
+                if (w != IntPtr.Zero) BringWindow(w, Screen.FromControl(this));
+            }
+            catch (Exception ex) { Log.Write(ex); }
         }
 
         AppGroup GroupFor(ChannelStrip s)

@@ -125,6 +125,7 @@ static class MixerTests
             Step("hide device", TestHideDevice);
             Step("hide app", TestHideApp);
             Step("reorder", TestReorder);
+            Step("open app", TestOpenApp);
             Step("rename", TestRename);
             Step("updates", TestUpdates);
             Step("snapshot", TestSnapshot);
@@ -1690,6 +1691,104 @@ static class MixerTests
         StopProbe("OA2");
         StopProbe("OB");
         Ui(delegate { Settings.Remove("order"); return 0; });
+    }
+
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr hwnd, out int pid);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+
+    // A double-click on an app's channel brings its window forward, onto the mixer's screen. The
+    // probe's window can't be seen or activated, and the bringing itself is recorded, not done, so
+    // nothing takes your focus.
+    static void TestOpenApp()
+    {
+        Action<IntPtr, Screen> real = MixerForm.BringWindow;
+        IntPtr brought = IntPtr.Zero;
+        Screen onto = null;
+        int calls = 0;
+        MixerForm.BringWindow = delegate(IntPtr w, Screen s) { brought = w; onto = s; calls++; };
+        AppWindow.TakeToolWindows = true;
+        try
+        {
+            int pid = StartProbe("W", "BVM Window Probe", Guid.Empty, Guid.Empty, null, "--window");
+            long ms;
+            WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
+            IntPtr h = Ui(delegate { return StripOf(pid).Handle; });
+            Point name = Ui(delegate { Rectangle t = StripOf(pid).TitleBounds; return new Point(t.Left + t.Width / 2, t.Top + t.Height / 2); });
+            Action<Point> twice = delegate(Point p)
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    PostMessage(h, WM_LBUTTONDOWN, new IntPtr(MK_LBUTTON), LParam(p));
+                    PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, LParam(p));
+                }
+                Ui(delegate { return 0; });   // after the clicks are handled
+            };
+
+            twice(name);
+            int owner = 0;
+            if (brought != IntPtr.Zero) GetWindowThreadProcessId(brought, out owner);
+            bool sameScreen = onto != null && onto.DeviceName == Ui(delegate { return Screen.FromControl(form).DeviceName; });
+            Check("open app", "double-clicking the name brings that app's window, onto the mixer's screen",
+                calls == 1 && owner == pid && sameScreen, calls + " calls, window of PID " + owner + " (probe " + pid + "), mixer's screen " + sameScreen);
+
+            calls = 0;
+            twice(Ui(delegate { return StripOf(pid).SliderPoint(60); }));
+            Check("open app", "a double-click on the slider only sets the level", calls == 0, calls + " calls");
+            PostMessage(h, WM_LBUTTONDOWN, new IntPtr(MK_LBUTTON), LParam(name));
+            PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, LParam(name));
+            Ui(delegate { return 0; });
+            Thread.Sleep(SystemInformation.DoubleClickTime + 100);
+            PostMessage(h, WM_LBUTTONDOWN, new IntPtr(MK_LBUTTON), LParam(name));
+            PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, LParam(name));
+            Ui(delegate { return 0; });
+            Check("open app", "two slow clicks are not a double-click", calls == 0, calls + " calls");
+            IntPtr sys = Ui(delegate
+            {
+                foreach (ChannelStrip s in form.Strips) { AppGroup g = GroupFor(s); if (g != null && g.IsSystem) return s.Handle; }
+                return IntPtr.Zero;
+            });
+            if (sys != IntPtr.Zero)
+            {
+                h = sys;
+                twice(name);
+                Check("open app", "System Sounds has no window, so nothing happens", calls == 0, calls + " calls");
+            }
+
+            // Placing on another screen: the same distance from the working area's corner, shrunk
+            // to fit, kept inside.
+            Rectangle a = new Rectangle(0, 0, 1920, 1040), b = new Rectangle(1920, 0, 1280, 680);
+            Rectangle p1 = AppWindow.PlaceOn(new Rectangle(100, 50, 800, 600), a, b);
+            Rectangle p2 = AppWindow.PlaceOn(new Rectangle(0, 0, 1920, 1040), a, b);
+            Rectangle p3 = AppWindow.PlaceOn(new Rectangle(1500, 300, 800, 600), a, b);
+            Check("open app", "a window moved to another screen keeps its place and size as far as they fit",
+                p1 == new Rectangle(2020, 50, 800, 600) && p2 == b && p3 == new Rectangle(2400, 80, 800, 600), p1 + " " + p2 + " " + p3);
+
+            // A real move, when there is a second screen: the probe's window (unseen) goes onto it.
+            Screen[] all = Screen.AllScreens;
+            if (all.Length > 1 && brought != IntPtr.Zero)
+            {
+                Screen from = Screen.FromHandle(brought), to = all[0].DeviceName == from.DeviceName ? all[1] : all[0];
+                AppWindow.Bring(brought, to, false);
+                RECT r;
+                GetWindowRect(brought, out r);
+                Rectangle got = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+                Check("open app", "the window really moves onto the other screen", to.WorkingArea.Contains(got), got + " in " + to.WorkingArea);
+            }
+            else Info("open app: one screen only, so moving a window between screens was not tried for real");
+            StopProbe("W");
+        }
+        finally
+        {
+            MixerForm.BringWindow = real;
+            AppWindow.TakeToolWindows = false;
+        }
+    }
+
+    static AppGroup GroupFor(ChannelStrip s)
+    {
+        foreach (AppGroup g in form.Mixer.Groups) if (form.StripFor(g.Key) == s) return g;
+        return null;
     }
 
     static ToolStripItem MenuItemOf(ContextMenuStrip m, string text)

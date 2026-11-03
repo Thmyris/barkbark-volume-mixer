@@ -35,6 +35,8 @@ original name, or hide it. While anything is hidden, an eye button at the top ri
 apps and devices, dimmed, with "Show" in their menus.
 Drag an app by its icon or name to move it, or use "Move left" / "Move right" in its menu ("up" /
 "down" in the rows look). The order is kept, also for apps that start again later.
+Double-click an app's channel (not its slider or mute button) to bring its window to the front,
+moved onto the mixer's screen if it was on another.
 Right-click the device (its channel or its tile) for "Properties", which opens Windows' own
 Properties dialog where the device is renamed, and "Sound control panel"; right-click System Sounds
 for "Windows sounds". "Hide" takes a device's tile away (Windows keeps the device).

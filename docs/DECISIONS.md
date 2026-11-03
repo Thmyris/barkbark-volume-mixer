@@ -312,6 +312,16 @@ you disagree.
       The cue that a channel can be dragged is kept quiet (at your request): six faint dots
       (above the icon in columns, at the left edge in rows) while the pointer is on the channel,
       a little brighter with the move cursor (four arrows) on the icon or name.
+    - **Double-click an app's channel** (anywhere but its slider and mute button; at your request,
+      2026-11-03) to bring the app's window to the front. A window on another screen is moved
+      onto the mixer's screen first: same size as far as it fits, same distance from the working
+      area's corner; a maximized one is maximized there, a minimized one is restored. The window
+      is the top one the taskbar would list, of the channel's processes and of the ones they came
+      from with the same exe (Discord's and Vivaldi's sound comes from helpers whose parent has
+      the window), else of any process with that exe; a Store app's frame counts by the window in
+      it. An app with no window open (closed to the tray, a service, System Sounds) is left alone.
+      The double-click is counted by the channel itself, so quick clicks on the slider and mute
+      button still each count once.
     - **An `.ico` file a session names is drawn from its largest frame**, scaled down (at your
       request, 2026-11-03). WhatsApp's icon looked cut off because the watcher's
       `slider-icon.ico` had every small frame cropped; only its 256 px frame was right. .NET's
@@ -386,6 +396,10 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - reordering apps: a new app at the end, the menu's Move items (disabled at the ends, up/down in
   rows), the order saved and kept when an app starts again, and a drag by the name with the
   drop bar shown (`tests\out\snapshot-reorder.png`);
+- a double-click on an app's name picking that app's window (a probe's window that can't be
+  seen or activated; the bringing itself is recorded, not done), and not on the slider, on two
+  slow clicks, or on System Sounds; placing a window on another screen (worked out on made-up
+  screens; a real move is tried only when there is a second screen);
 - the device tiles: one per device, the shown one and the default one marked; a click asking
   Windows to make that device the default (recorded, not sent) and showing it;
 - the row look: switched by its button with the centre kept, every channel a row, the device's
