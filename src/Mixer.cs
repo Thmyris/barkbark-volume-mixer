@@ -165,6 +165,7 @@ namespace BetterMixer
         public string Name = "";
         public string BaseName = "";     // the app's own name, before roles, renaming and numbering
         public string Original = "";     // the name the mixer would show; differs from Name when renamed
+        public bool Hidden;              // hidden by the user (Mixer.HideKey); the window leaves it out
         public string Detail = "";       // tooltip text
         public string IconSource = "";   // for IconCache
         public bool IsSystem;
@@ -529,6 +530,7 @@ namespace BetterMixer
             foreach (AppGroup g in result) g.BaseName = g.Name;
             NameRoles(result);
             foreach (AppGroup g in result) ApplyCustomName(g);
+            foreach (AppGroup g in result) g.Hidden = IsHidden(g);
 
             Dictionary<string, int> nameCount = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
             foreach (AppGroup g in result)
@@ -632,6 +634,15 @@ namespace BetterMixer
                     if (role.Length > 0) return role;
                 }
             return "";
+        }
+
+        // Hidden channels are kept the same way as names: "hide.<app name>|<role>=1".
+        public static string HideKey(AppGroup g) { return "hide." + NameKey(g).Substring("name.".Length); }
+
+        static bool IsHidden(AppGroup g)
+        {
+            if (!g.IsSystem && !Settings.HasPrefix("hide." + g.BaseName.Replace("=", "_") + "|")) return false;
+            return Settings.Get(HideKey(g)) != null;
         }
 
         static void ApplyCustomName(AppGroup g)

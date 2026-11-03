@@ -122,6 +122,7 @@ static class MixerTests
             Step("sound", TestSound);
             Step("menus", TestMenus);
             Step("hide device", TestHideDevice);
+            Step("hide app", TestHideApp);
             Step("rename", TestRename);
             Step("updates", TestUpdates);
             Step("snapshot", TestSnapshot);
@@ -1480,24 +1481,59 @@ static class MixerTests
         Check("hide device", "Hide on a device tile takes the tile away and saves it; Windows still has the device",
             state == "True " + (before - 1) + " " + other && Independent.DeviceCount() == windowsBefore, state);
 
-        string listed = Ui(delegate
+        // The eye button shows it dimmed; "Show" in its menu brings it back for good.
+        string shown = Ui(delegate
         {
-            ToolStripMenuItem showHidden = (ToolStripMenuItem)MenuItemOf(form.DeviceTiles[0].ContextMenuStrip, "Show hidden devices");
-            List<string> names = new List<string>();
-            foreach (ToolStripItem i in showHidden.DropDownItems) names.Add(i.Text);
-            string name = form.Mixer.Find(other).Name;
-            ToolStripItem pick = null;
-            foreach (ToolStripItem i in showHidden.DropDownItems) if (i.Text == name) pick = i;
-            if (pick != null) pick.PerformClick();
-            return string.Join(", ", names.ToArray()) + " | " + name;
+            bool eye = form.HiddenSwitch.Visible;
+            form.HiddenSwitch.PerformClick();
+            DeviceTile t = form.DeviceTiles.Find(delegate(DeviceTile x) { return x.DeviceId == other; });
+            return eye + " " + (t != null && t.Dimmed) + " " + (t != null ? t.ContextMenuStrip.Items["hide"].Text : "-");
         });
+        Check("hide device", "the eye button appears, and shows the hidden tile dimmed with Show in its menu", shown == "True True Show", shown);
         string back = Ui(delegate
         {
-            return form.DeviceTiles.Exists(delegate(DeviceTile t) { return t.DeviceId == other; }) + " " + form.DeviceTiles.Count + " '" + Settings.Get("hidden.devices") + "'";
+            foreach (DeviceTile t in form.DeviceTiles) if (t.DeviceId == other) MenuItemOf(t.ContextMenuStrip, "Show").PerformClick();
+            DeviceTile x = form.DeviceTiles.Find(delegate(DeviceTile y) { return y.DeviceId == other; });
+            return (x != null && !x.Dimmed) + " " + form.DeviceTiles.Count + " '" + Settings.Get("hidden.devices") + "' " + form.HiddenSwitch.Visible + " " + form.ShowingHidden;
         });
-        string[] l = listed.Split('|');
-        Check("hide device", "another tile's menu lists it under Show hidden devices, and picking it brings the tile back",
-            l[0].Trim() == l[1].Trim() && back == "True " + before + " ''", listed + " -> " + back);
+        Check("hide device", "Show brings the tile back; with nothing hidden the eye button goes and turns off",
+            back == "True " + before + " '' False False", back);
+    }
+
+    // Hiding an app's channel: kept by its name like a rename, so it stays hidden when it starts
+    // again; the eye button shows it dimmed with Show in its menu.
+    static void TestHideApp()
+    {
+        int a = StartProbe("HA", "BVM Hide Probe", Guid.Empty);
+        long ms;
+        WaitUntil(delegate { return StripOf(a) != null; }, 2000, out ms);
+        Ui(delegate { MenuItemOf(StripOf(a).ContextMenuStrip, "Hide").PerformClick(); return 0; });
+        string state = Ui(delegate { return (StripOf(a) == null) + " " + Settings.Get("hide.BVM Hide Probe|") + " " + form.HiddenSwitch.Visible; });
+        Check("hide app", "Hide takes the app's channel away, saves it, and the eye button appears", state == "True 1 True", state);
+
+        StopProbe("HA");
+        WaitUntil(delegate { return GroupOf(a) == null; }, 3000, out ms);
+        int b = StartProbe("HB", "BVM Hide Probe", Guid.Empty);
+        bool known = WaitUntil(delegate { return Ui(delegate { return GroupOf(b) != null; }); }, 2000, out ms);
+        string again = Ui(delegate { return known + " " + (StripOf(b) == null); });
+        Check("hide app", "it stays hidden when the app starts again", again == "True True", again);
+
+        string dim = Ui(delegate
+        {
+            form.HiddenSwitch.PerformClick();
+            ChannelStrip s = StripOf(b);
+            return (s != null && s.Dimmed) + " " + (s != null ? s.ContextMenuStrip.Items["hide"].Text : "-") + " " + form.ShowingHidden;
+        });
+        SaveSnapshot("snapshot-hidden.png");
+        Check("hide app", "the eye button shows it dimmed, with Show in its menu", dim == "True Show True", dim);
+        string back = Ui(delegate
+        {
+            MenuItemOf(StripOf(b).ContextMenuStrip, "Show").PerformClick();
+            ChannelStrip s = StripOf(b);
+            return (s != null && !s.Dimmed) + " " + (Settings.Get("hide.BVM Hide Probe|") == null) + " " + form.HiddenSwitch.Visible + " " + form.ShowingHidden;
+        });
+        Check("hide app", "Show brings it back for good; with nothing hidden the eye button goes", back == "True True False False", back);
+        StopProbe("HB");
     }
 
     static ToolStripItem MenuItemOf(ContextMenuStrip m, string text)

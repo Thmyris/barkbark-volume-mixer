@@ -57,6 +57,7 @@ namespace BetterMixer
         readonly Panel topBar = new Panel();
         readonly List<DeviceTile> tiles = new List<DeviceTile>();   // one per output device, in the list's order
         readonly LookButton lookButton;
+        readonly HiddenButton hiddenButton;
         readonly Panel body = new Panel();
         readonly Panel deviceCol = new Panel();
         readonly Label deviceHeader = new Label();
@@ -94,6 +95,7 @@ namespace BetterMixer
             theme = Theme.Current();
             deviceStrip = new ChannelStrip(theme);
             lookButton = new LookButton(theme);
+            hiddenButton = new HiddenButton(theme);
             rowsLook = Settings.LoadRows();
 
             SuspendLayout();
@@ -109,6 +111,10 @@ namespace BetterMixer
             lookButton.Click += delegate { SetLook(!rowsLook); };
             lookButton.TabIndex = 100;
             topBar.Controls.Add(lookButton);
+            hiddenButton.Visible = false;
+            hiddenButton.TabIndex = 99;
+            hiddenButton.Click += delegate { SetShowHidden(!showHidden); };
+            topBar.Controls.Add(hiddenButton);
             topBar.Dock = DockStyle.Top;
             topBar.TabIndex = 0;
             topBar.Resize += delegate { LayoutTopBar(); };
@@ -320,6 +326,7 @@ namespace BetterMixer
             foreach (ChannelStrip s in strips.Values) s.SetTheme(theme);
             foreach (DeviceTile t in tiles) t.SetTheme(theme);
             lookButton.SetTheme(theme);
+            hiddenButton.SetTheme(theme);
             trayMenu.Renderer = theme.MenuRenderer();
             foreach (ToolStripItem i in trayMenu.Items) i.ForeColor = theme.Text;
             foreach (ContextMenuStrip m in menus) ColorMenu(m);
@@ -385,14 +392,17 @@ namespace BetterMixer
                 t.SetBounds(x, y, ts.Width, ts.Height);
                 x += ts.Width + Px(4);
             }
-            lookButton.Location = new Point(Math.Max(x + Px(8), topBar.ClientSize.Width - Px(8) - lookButton.Width),
+            int eye = hiddenButton.Visible ? hiddenButton.Width + Px(4) : 0;
+            lookButton.Location = new Point(Math.Max(x + Px(8) + eye, topBar.ClientSize.Width - Px(8) - lookButton.Width),
                                             (topBar.Height - lookButton.Height) / 2);
+            hiddenButton.Location = new Point(lookButton.Left - Px(4) - hiddenButton.Width, lookButton.Top);
         }
 
         // The width the top bar needs: every device tile and the look button.
         int TopBarWidth()
         {
-            return Px(8) + tiles.Count * (DeviceTile.TileSize().Width + Px(4)) + Px(8) + lookButton.Width + Px(8);
+            return Px(8) + tiles.Count * (DeviceTile.TileSize().Width + Px(4)) + Px(8) + lookButton.Width + Px(8) +
+                   (hiddenButton.Visible ? hiddenButton.Width + Px(4) : 0);
         }
 
         void PaintSeparator(object sender, PaintEventArgs e)
@@ -732,23 +742,29 @@ namespace BetterMixer
             ToolStripMenuItem hide = new ToolStripMenuItem("Hide", null, delegate
             {
                 string d = id();
-                if (!string.IsNullOrEmpty(d)) SetDeviceHidden(d, true);
+                if (!string.IsNullOrEmpty(d)) SetDeviceHidden(d, !HiddenDevices().Contains(d));
             });
-            ToolStripMenuItem hidden = new ToolStripMenuItem("Show hidden devices");
+            hide.Name = "hide";
             ContextMenuStrip m = NewMenu(props, new ToolStripMenuItem("Sound control panel", null, delegate { OpenControlPanel("mmsys.cpl"); }),
-                                         new ToolStripSeparator(), hide, hidden);
-            m.Opening += delegate { FillHiddenMenu(hidden); };
-            hiddenMenus.Add(hidden);
-            FillHiddenMenu(hidden);
+                                         new ToolStripSeparator(), hide);
+            m.Opening += delegate
+            {
+                string d = id();
+                hide.Text = d != null && HiddenDevices().Contains(d) ? "Show" : "Hide";
+            };
             return m;
         }
 
-        // ---- hidden devices ----
-        // A device can be hidden from the tiles here while Windows keeps it enabled. The list is
+        // ---- hidden devices and apps ----
+        // A device can be hidden from the tiles here while Windows keeps it enabled; the list is
         // kept in settings.txt ("hidden.devices", ids separated by ";"). A hidden device that is the
-        // Windows default still has its apps shown; only its tile is gone.
+        // Windows default still has its apps shown; only its tile is gone. An app's channel can be
+        // hidden too ("hide.<app>|<role>", Mixer.HideKey). The eye button in the top bar, there
+        // while something is hidden, shows the hidden ones dimmed, with "Show" in their menus.
 
-        readonly List<ToolStripMenuItem> hiddenMenus = new List<ToolStripMenuItem>();   // each device menu's "Show hidden devices"
+        bool showHidden;   // the eye button is on
+        internal bool ShowingHidden { get { return showHidden; } }
+        internal HiddenButton HiddenSwitch { get { return hiddenButton; } }
 
         HashSet<string> HiddenDevices()
         {
@@ -766,32 +782,45 @@ namespace BetterMixer
             ids.Sort(StringComparer.OrdinalIgnoreCase);
             Settings.Set("hidden.devices", string.Join(";", ids.ToArray()));
             RefreshDeviceUi();
-            hiddenMenus.RemoveAll(delegate(ToolStripMenuItem i) { return i.IsDisposed; });
-            foreach (ToolStripMenuItem i in hiddenMenus) FillHiddenMenu(i);
+            UpdateHiddenButton();
             Refit();
         }
 
-        // "Show hidden devices": one item per hidden device that is connected; none, and it is greyed.
-        void FillHiddenMenu(ToolStripMenuItem menu)
+        internal void SetAppHidden(ChannelStrip s, bool hide)
         {
-            if (menu.IsDisposed) return;
-            ToolStripItem[] old = new ToolStripItem[menu.DropDownItems.Count];
-            menu.DropDownItems.CopyTo(old, 0);
-            menu.DropDownItems.Clear();
-            foreach (ToolStripItem i in old) i.Dispose();
-            HashSet<string> set = HiddenDevices();
-            foreach (DeviceInfo d in mixer.Devices)
+            AppGroup g = GroupFor(s);
+            if (g == null) return;
+            if (hide) Settings.Set(Mixer.HideKey(g), "1");
+            else Settings.Remove(Mixer.HideKey(g));
+            try { PollNow(); } catch (Exception ex) { Log.Write(ex); }
+            UpdateHiddenButton();
+        }
+
+        // The eye button: there while something is hidden; it turns itself off when nothing is.
+        void UpdateHiddenButton()
+        {
+            bool any = mixer.Groups.Exists(delegate(AppGroup g) { return g.Hidden; });
+            HashSet<string> devices = HiddenDevices();
+            foreach (DeviceInfo d in mixer.Devices) any |= devices.Contains(d.Id);
+            if (!any && showHidden) SetShowHidden(false);
+            hiddenButton.On = showHidden;
+            SetTip(hiddenButton, hiddenButton.Tip);
+            if (hiddenButton.Visible != any)
             {
-                if (!set.Contains(d.Id)) continue;
-                string id = d.Id;
-                ToolStripMenuItem item = new ToolStripMenuItem(d.Name, null, delegate { SetDeviceHidden(id, false); });
-                item.ForeColor = theme.Text;
-                menu.DropDownItems.Add(item);
+                hiddenButton.Visible = any;
+                LayoutTopBar();
             }
-            menu.Enabled = menu.DropDownItems.Count > 0;
-            menu.DropDown.BackColor = theme.Back;
-            ((ToolStripDropDownMenu)menu.DropDown).ShowImageMargin = false;
-            menu.DropDown.Renderer = theme.MenuRenderer();
+        }
+
+        internal void SetShowHidden(bool on)
+        {
+            if (on == showHidden) return;
+            showHidden = on;
+            hiddenButton.On = on;
+            SetTip(hiddenButton, hiddenButton.Tip);
+            RefreshDeviceUi();
+            SyncStrips();
+            Refit();
         }
 
         ContextMenuStrip NewMenu(params ToolStripItem[] items)
@@ -1011,7 +1040,7 @@ namespace BetterMixer
         {
             HashSet<string> hidden = HiddenDevices();
             List<DeviceInfo> shown = new List<DeviceInfo>();
-            foreach (DeviceInfo d in mixer.Devices) if (!hidden.Contains(d.Id)) shown.Add(d);
+            foreach (DeviceInfo d in mixer.Devices) if (showHidden || !hidden.Contains(d.Id)) shown.Add(d);
             while (tiles.Count > shown.Count)
             {
                 DeviceTile t = tiles[tiles.Count - 1];
@@ -1037,6 +1066,9 @@ namespace BetterMixer
                 bool isDefault = d.Id == mixer.DefaultId;
                 Image img = icons.Get(d.IconPath.Length > 0 ? d.IconPath : FallbackDeviceIcon, DeviceTile.IconSize());
                 tiles[i].Set(d, img, isDefault, mixer.Device != null && d.Id == mixer.Device.Id);
+                tiles[i].Dimmed = hidden.Contains(d.Id);
+                ToolStripItem hideItem = tiles[i].ContextMenuStrip != null ? tiles[i].ContextMenuStrip.Items["hide"] : null;
+                if (hideItem != null) hideItem.Text = tiles[i].Dimmed ? "Show" : "Hide";
                 SetTip(tiles[i], d.Name + (isDefault ? "\nDefault device" : ""));
             }
             LayoutTopBar();
@@ -1062,6 +1094,7 @@ namespace BetterMixer
             List<ChannelStrip> next = new List<ChannelStrip>();
             foreach (AppGroup g in mixer.Groups)
             {
+                if (g.Hidden && !showHidden) continue;
                 live.Add(g.Key);
                 ChannelStrip s;
                 if (!strips.TryGetValue(g.Key, out s))
@@ -1073,6 +1106,9 @@ namespace BetterMixer
                 if (s.ContextMenuStrip == null) s.ContextMenuStrip = ChannelMenu(s, g.IsSystem);
                 ToolStripItem reset = s.ContextMenuStrip.Items["original"];
                 if (reset != null) reset.Enabled = g.Name != g.Original;
+                ToolStripItem hideApp = s.ContextMenuStrip.Items["hide"];
+                if (hideApp != null) hideApp.Text = g.Hidden ? "Show" : "Hide";
+                s.Dimmed = g.Hidden;
                 s.SetIcon(icons.Get(g.IconSource, iconSize));
                 SetTip(s, g.Detail);
                 next.Add(s);
@@ -1090,6 +1126,8 @@ namespace BetterMixer
                 DropMenu(s);
                 s.Dispose();
             }
+
+            UpdateHiddenButton();   // a hidden app may have come or gone
 
             bool changed = next.Count != order.Count;
             for (int i = 0; !changed && i < next.Count; i++) changed = !ReferenceEquals(next[i], order[i]);
@@ -1110,6 +1148,14 @@ namespace BetterMixer
             ToolStripMenuItem original = new ToolStripMenuItem("Use original name", null, delegate { RenameChannel(s, null); });
             original.Name = "original";
             items.Add(original);
+            items.Add(new ToolStripSeparator());
+            ToolStripMenuItem hide = new ToolStripMenuItem("Hide", null, delegate
+            {
+                AppGroup g = GroupFor(s);
+                if (g != null) SetAppHidden(s, !g.Hidden);
+            });
+            hide.Name = "hide";
+            items.Add(hide);
             if (system)
             {
                 items.Add(new ToolStripSeparator());

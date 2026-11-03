@@ -245,6 +245,15 @@ namespace BetterMixer
             return rows ? new Point(PosForPercent(pct), TrackAcross) : new Point(TrackAcross, PosForPercent(pct));
         }
 
+        // A hidden item shown by the eye button: faded towards the background.
+        public bool Dimmed { get { return dimmed; } set { if (value == dimmed) return; dimmed = value; Invalidate(); } }
+        bool dimmed;
+
+        void Dim(Graphics g)
+        {
+            if (dimmed) using (SolidBrush b = new SolidBrush(Color.FromArgb(150, theme.Back))) g.FillRectangle(b, ClientRectangle);
+        }
+
         // Where the name is drawn, for the box that edits it.
         public Rectangle TitleBounds { get { return TitleRect(); } }
 
@@ -290,7 +299,7 @@ namespace BetterMixer
             }
             if (!Editing) TextRenderer.DrawText(g, title, Font, tr, Enabled ? theme.Text : theme.SubText, flags);
 
-            if (!Enabled) return;
+            if (!Enabled) { Dim(g); return; }
 
             int tw = Px(4), across = TrackAcross, start = TrackStart, end = TrackEnd;
             int pos = PosForPercent(percent);
@@ -328,6 +337,7 @@ namespace BetterMixer
             TextRenderer.DrawText(g, Glyph(), glyphFont, mute, muted ? theme.Muted : theme.Text,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
+            Dim(g);
             if (Focused && ShowFocusCues)
             {
                 Rectangle fr = new Rectangle(Px(2), Px(2), Width - Px(4) - 1, Height - Px(4) - 1);

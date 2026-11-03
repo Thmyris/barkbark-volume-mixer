@@ -184,10 +184,9 @@ you disagree.
       roles. The default communications device is left as it is.
     - If Windows refuses, the click only shows that device, and the refusal goes to `errors.log`.
     - **Hiding a device** (at your request, 2026-11-03): "Hide" in a device's right-click menu
-      takes its tile away; Windows keeps the device enabled. "Show hidden devices" in any device
-      menu lists the hidden ones that are connected, and picking one brings its tile back. The list
-      is kept in `settings.txt` (`hidden.devices`). A hidden device that is the Windows default
-      still has its apps shown in the mixer; only its tile is gone.
+      takes its tile away; Windows keeps the device enabled. The list is kept in `settings.txt`
+      (`hidden.devices`). A hidden device that is the Windows default still has its apps shown in
+      the mixer; only its tile is gone. Hidden ones come back through the eye button (item 17).
     - Not tested for real: the tests record the request instead of sending it, so your default
       never changed during a test run. They do check that Windows hands out the interface.
     - At your request (2026-11-03) the dropdown became a row of tiles: each device's icon and its
@@ -292,6 +291,13 @@ you disagree.
         name lasts. Discord's sounds and voice channels are renamed separately. Two copies of one
         app (two mpv windows) share a name and are numbered after it.
       - Same-named apps without a known role (two mpv windows) cannot be told apart this way.
+    - **Hiding an app** (at your request, 2026-11-03): "Hide" in an app channel's menu takes the
+      channel away, kept like a name (`hide.<app>|<role>=1` in `settings.txt`), so the app stays
+      hidden when it starts again or updates. Its sound is not touched.
+    - **The eye button** (top right, next to the look button) is there only while an app or a
+      device is hidden. Clicking it shows the hidden ones, dimmed, with "Show" in their menus in
+      place of "Hide"; clicking it again hides them. "Show" brings one back for good; with nothing
+      hidden left, the button goes. It replaced the device menu's "Show hidden devices" list.
     - **An `.ico` file a session names is drawn from its largest frame**, scaled down (at your
       request, 2026-11-03). WhatsApp's icon looked cut off because the watcher's
       `slider-icon.ico` had every small frame cropped; only its 256 px frame was right. .NET's
@@ -361,6 +367,8 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - names by role: probes posing as an audio service and as a voice process get "(sounds)" and
   "(voice)", a plain one keeps its name; on your machine Discord reads "Discord (sounds)" and
   "Discord (voice)";
+- hiding a device and an app (kept across the app starting again), the eye button showing them
+  dimmed with "Show", and going when nothing is hidden (`tests\out\snapshot-hidden.png`);
 - the device tiles: one per device, the shown one and the default one marked; a click asking
   Windows to make that device the default (recorded, not sent) and showing it;
 - the row look: switched by its button with the centre kept, every channel a row, the device's
