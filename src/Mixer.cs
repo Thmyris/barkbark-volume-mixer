@@ -163,9 +163,12 @@ namespace BetterMixer
 
         public AppGroup(string key) { Key = key; }
 
-        // The oldest session that can be read.
+        // The oldest session that can be read, preferring one that names itself: in a channel merged
+        // from an app and a controller of it (whatsapp volume mixer watcher), the named sessions
+        // are the ones the controller keeps at its level.
         public bool Read(out float level, out bool mute)
         {
+            foreach (Session s in Sessions) if (s.DisplayName.Length > 0 && s.Read(out level, out mute)) return true;
             foreach (Session s in Sessions) if (s.Read(out level, out mute)) return true;
             level = 0f;
             mute = false;
@@ -451,6 +454,7 @@ namespace BetterMixer
             });
 
             foreach (AppGroup g in result) Describe(g);
+            MergeHelpers(result);
 
             Dictionary<string, int> nameCount = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
             foreach (AppGroup g in result)
@@ -478,6 +482,36 @@ namespace BetterMixer
         }
 
         bool HiddenInput(Session s) { return PlaysInput(s) && s.State != CoreAudio.AudioSessionStateActive; }
+
+        // One app, two channels: same name, and one channel's process started the other's (directly
+        // or further down). WhatsApp Desktop's own session belongs to WhatsApp.Root.exe, while its
+        // sound and the watcher's "WhatsApp" slider share another grouping GUID with the WebView2
+        // helper WhatsApp.Root.exe started. Different apps, or two copies of one app (two mpv
+        // windows), are never in such a line, so they stay apart.
+        static void MergeHelpers(List<AppGroup> groups)
+        {
+            for (int i = 0; i < groups.Count; i++)
+                for (int j = i + 1; j < groups.Count; j++)
+                {
+                    AppGroup a = groups[i], b = groups[j];
+                    if (a.IsSystem || b.IsSystem || !string.Equals(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase) || !Related(a, b)) continue;
+                    a.Sessions.AddRange(b.Sessions);
+                    a.Sessions.Sort(delegate(Session x, Session y) { return x.Order.CompareTo(y.Order); });
+                    Describe(a);
+                    groups.RemoveAt(j);
+                    j--;
+                }
+        }
+
+        static bool Related(AppGroup a, AppGroup b)
+        {
+            foreach (Session x in a.Sessions)
+                foreach (Session y in b.Sessions)
+                    if (x.Proc != null && y.Proc != null && x.Pid != y.Pid &&
+                        (y.Proc.Ancestors().Contains(x.Pid) || x.Proc.Ancestors().Contains(y.Pid)))
+                        return true;
+            return false;
+        }
 
         // Name: the first display name an app set, else its exe's description.
         // Icon: the first icon path an app set, else its exe's icon.

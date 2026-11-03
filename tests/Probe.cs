@@ -1,12 +1,14 @@
 // Test probe: owns an audio session without making any sound, so the mixer has an app to show.
 //
-//   MixerProbe.exe hold <dir> <tag> [name|-] [grouping-guid|-] [seconds] [shared-session-guid]
+//   MixerProbe.exe hold <dir> <tag> [name|-] [grouping-guid|-] [seconds] [shared-session-guid|-] [child-tag]
 //       Opens a stream on the default output device and never starts it: no audio is ever written,
 //       but Windows creates a session for it. Optionally sets the session's name and grouping.
 //       With a shared-session GUID, every probe given that GUID joins one cross-process session.
 //       Writes <dir>\<tag>.ready (its PID) once the session exists, then waits until <dir>\<tag>.stop
 //       exists (or `seconds` pass, default 120). On the way out it sets its session back to 100%
 //       and unmuted, because Windows remembers the last level per exe.
+//       With a child tag it then starts a child probe ("hold <dir> <child-tag> <name>"), as an app
+//       starts a helper process: same name, a grouping of its own.
 //   MixerProbe.exe detach <exe> <args...>
 //       Starts <exe> without a window and exits at once, so the started process has no living
 //       parent. Tools that claim every session started under Claude (claude-chime) then leave it alone.
@@ -49,13 +51,14 @@ static class Probe
             string name = args.Length > 3 && args[3] != "-" ? args[3] : null;
             Guid grouping = args.Length > 4 && args[4] != "-" ? new Guid(args[4]) : Guid.Empty;
             int seconds = args.Length > 5 ? int.Parse(args[5], CultureInfo.InvariantCulture) : 120;
-            Guid shared = args.Length > 6 ? new Guid(args[6]) : Guid.Empty;
-            return Hold(args[1], args[2], name, grouping, seconds, shared);
+            Guid shared = args.Length > 6 && args[6] != "-" ? new Guid(args[6]) : Guid.Empty;
+            string child = args.Length > 7 ? args[7] : null;
+            return Hold(args[1], args[2], name, grouping, seconds, shared, child);
         }
         return 2;
     }
 
-    static int Hold(string dir, string tag, string name, Guid grouping, int seconds, Guid shared)
+    static int Hold(string dir, string tag, string name, Guid grouping, int seconds, Guid shared, string childTag)
     {
         string ready = Path.Combine(dir, tag + ".ready"), stop = Path.Combine(dir, tag + ".stop");
         int self = Process.GetCurrentProcess().Id;
@@ -86,6 +89,14 @@ static class Probe
 
         File.WriteAllText(ready + ".tmp", self.ToString(CultureInfo.InvariantCulture));
         File.Move(ready + ".tmp", ready);
+        if (childTag != null)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName,
+                string.Format("hold \"{0}\" {1} \"{2}\" - {3}", dir, childTag, name ?? "-", seconds));
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            Process.Start(psi).Dispose();
+        }
 
         Stopwatch life = Stopwatch.StartNew();
         while (!File.Exists(stop) && life.Elapsed.TotalSeconds < seconds) Thread.Sleep(10);

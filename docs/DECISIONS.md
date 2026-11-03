@@ -134,8 +134,23 @@ you disagree.
 17. **Names and icons.** The name is the one the app gave its session. Failing that, a Store
     app's package display name, then the exe's description, product name, or file name. The
     icon is the session's own, then the exe's, then the Store package logo, then a generic
-    icon. As a result, WhatsApp's own session is "WhatsApp" and your watcher's slider (also
-    named WhatsApp) is "WhatsApp (2)".
+    icon.
+    - **One app, one channel, also with your own controllers** (fixed at your request,
+      2026-11-03). WhatsApp showed twice on your headset. Its own session, made by
+      `WhatsApp.Root.exe`, was one channel, named "WhatsApp" after its package. The other was the
+      group your `whatsapp volume mixer watcher` makes: its "WhatsApp" slider plus the WebView2
+      helper that plays the sound, which `WhatsApp.Root.exe` started. Two channels are now merged
+      when they have the same name and a process of one started a process of the other (directly or
+      further down the line). That joins an app with its helper processes. Different apps never
+      match, and neither do two copies of one app (two mpv windows), since neither started the other.
+    - The merged channel shows the level of a session that names itself, which is what your
+      controllers keep at their level: 44% here, where WhatsApp's own session sat at 100%. Moving
+      it sets every member.
+    - Your other controller, `claude-chime` ("Claude"), was already one channel per device; nothing
+      changed for it.
+    - **Discord still shows twice** ("Discord", "Discord (2)"): app sounds and voice are two
+      helper processes started by the main `Discord.exe`, which has no session itself, so neither
+      started the other. The Windows mixer shows two as well.
 
 18. **Errors** go to `%LOCALAPPDATA%\BetterVolumeMixer\errors.log`, each distinct one once per
     run. The program keeps running.

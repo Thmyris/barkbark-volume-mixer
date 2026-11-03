@@ -95,6 +95,7 @@ static class MixerTests
             Step("system sounds", TestSystemSounds);
             Step("helpers", TestHelpers);
             Step("apps appear", TestAppsAppear);
+            Step("helper process", TestHelperProcess);
             Step("set level from the mixer", TestSetFromUi);
             Step("mouse", TestMouse);
             Step("keyboard", TestKeyboard);
@@ -255,6 +256,30 @@ static class MixerTests
                     wrong.Count == 0, string.Join("; ", wrong.ToArray()));
             }
         }
+    }
+
+    // An app's helper process with the same name joins the app's channel (WhatsApp.Root.exe and the
+    // WebView2 helper it starts). Two unrelated apps with one name stay apart (TestAppsAppear).
+    static void TestHelperProcess()
+    {
+        int parent = StartProbe("H", "BVM Family Probe", Guid.Empty, Guid.Empty, "HC");
+        probeTags.Add("HC");
+        int child = WaitReady("HC");
+        long ms;
+        bool one = WaitUntil(delegate
+        {
+            ChannelStrip a = StripOf(parent), b = StripOf(child);
+            return a != null && b != null && ReferenceEquals(a, b);
+        }, 2000, out ms);
+        string names = Ui(delegate
+        {
+            List<string> n = new List<string>();
+            foreach (AppGroup g in form.Mixer.Groups) if (g.Name.StartsWith("BVM Family")) n.Add(g.Name + " (" + g.Sessions.Count + " sessions)");
+            return string.Join(", ", n.ToArray());
+        });
+        Check("helper process", "a helper process with the app's name shares the app's channel", one, names + ", " + ms + " ms");
+        StopProbe("HC");
+        StopProbe("H");
     }
 
     static void TestAppsAppear()
@@ -886,21 +911,31 @@ static class MixerTests
 
     static int StartProbe(string tag, string name, Guid grouping) { return StartProbe(tag, name, grouping, Guid.Empty); }
 
-    static int StartProbe(string tag, string name, Guid grouping, Guid shared)
+    static int StartProbe(string tag, string name, Guid grouping, Guid shared) { return StartProbe(tag, name, grouping, shared, null); }
+
+    // With a child tag, the probe starts a child probe of the same name once its own session exists.
+    static int StartProbe(string tag, string name, Guid grouping, Guid shared, string childTag)
     {
         string dir = Path.Combine(outDir, "probes");
         Directory.CreateDirectory(dir);
-        foreach (string f in new string[] { tag + ".ready", tag + ".stop" })
-            if (File.Exists(Path.Combine(dir, f))) File.Delete(Path.Combine(dir, f));
+        foreach (string t in new string[] { tag, childTag })
+            if (t != null)
+                foreach (string f in new string[] { t + ".ready", t + ".stop" })
+                    if (File.Exists(Path.Combine(dir, f))) File.Delete(Path.Combine(dir, f));
         string probe = Path.Combine(binDir, "MixerProbe.exe");
-        string args = string.Format("detach \"{0}\" hold \"{1}\" {2} \"{3}\" {4} 300 {5}", probe, dir, tag,
-            name ?? "-", grouping == Guid.Empty ? "-" : grouping.ToString(), shared == Guid.Empty ? "" : shared.ToString());
-        ProcessStartInfo psi = new ProcessStartInfo(probe, args);
+        string args = string.Format("detach \"{0}\" hold \"{1}\" {2} \"{3}\" {4} 300 {5} {6}", probe, dir, tag,
+            name ?? "-", grouping == Guid.Empty ? "-" : grouping.ToString(), shared == Guid.Empty ? "-" : shared.ToString(), childTag ?? "");
+        ProcessStartInfo psi = new ProcessStartInfo(probe, args.TrimEnd());
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
         using (Process p = Process.Start(psi)) p.WaitForExit();
         probeTags.Add(tag);
-        string ready = Path.Combine(dir, tag + ".ready");
+        return WaitReady(tag);
+    }
+
+    static int WaitReady(string tag)
+    {
+        string ready = Path.Combine(outDir, "probes", tag + ".ready");
         Stopwatch sw = Stopwatch.StartNew();
         while (!File.Exists(ready))
         {

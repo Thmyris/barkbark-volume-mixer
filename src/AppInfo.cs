@@ -32,6 +32,18 @@ namespace BetterMixer
         static extern uint WaitForSingleObject(IntPtr h, uint ms);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         static extern bool QueryFullProcessImageNameW(IntPtr h, int flags, StringBuilder name, ref int size);
+        [DllImport("kernel32.dll")]
+        static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+        [DllImport("ntdll.dll")]
+        static extern int NtQueryInformationProcess(IntPtr h, int infoClass, ref ProcessBasicInformation info, int size, out int returned);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct ProcessBasicInformation
+        {
+            public IntPtr ExitStatus, PebBaseAddress, AffinityMask, BasePriority, UniqueProcessId, InheritedFromUniqueProcessId;
+        }
+
+        List<int> ancestors;
 
         public ProcInfo(int pid)
         {
@@ -63,6 +75,50 @@ namespace BetterMixer
         {
             if (handle != IntPtr.Zero) CloseHandle(handle);
             handle = IntPtr.Zero;
+        }
+
+        // The processes that started this one: parent, grandparent, and so on, as far as they still
+        // run and may be opened. A parent PID that now belongs to a process younger than its child
+        // was reused, and ends the line. Worked out once, on first use.
+        public List<int> Ancestors()
+        {
+            if (ancestors != null) return ancestors;
+            ancestors = new List<int>();
+            long childCreated;
+            int pid;
+            if (handle == IntPtr.Zero || !Times(handle, out childCreated) || !Parent(handle, out pid)) return ancestors;
+            for (int depth = 0; depth < 32 && pid > 4; depth++)
+            {
+                IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                if (h == IntPtr.Zero) break;
+                try
+                {
+                    long created;
+                    int parent;
+                    if (!Times(h, out created) || created > childCreated || !Parent(h, out parent)) break;
+                    ancestors.Add(pid);
+                    childCreated = created;
+                    pid = parent;
+                }
+                finally { CloseHandle(h); }
+            }
+            return ancestors;
+        }
+
+        static bool Times(IntPtr h, out long created)
+        {
+            long exited, kernel, user;
+            return GetProcessTimes(h, out created, out exited, out kernel, out user);
+        }
+
+        static bool Parent(IntPtr h, out int pid)
+        {
+            ProcessBasicInformation info = new ProcessBasicInformation();
+            int returned;
+            pid = 0;
+            if (NtQueryInformationProcess(h, 0, ref info, Marshal.SizeOf(typeof(ProcessBasicInformation)), out returned) != 0) return false;
+            pid = info.InheritedFromUniqueProcessId.ToInt32();
+            return true;
         }
 
         // A Store app's package name ("WhatsApp"), else the exe's description, else its file name.
