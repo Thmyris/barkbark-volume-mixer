@@ -140,6 +140,15 @@ you disagree.
 18. **Errors** go to `%LOCALAPPDATA%\BetterVolumeMixer\errors.log`, each distinct one once per
     run. The program keeps running.
 
+19. **Microphone playback shows only while it plays** (at your request, 2026-11-03). When Windows
+    plays an input device to an output ("Listen to this device", or a Bluetooth hands-free call),
+    the session belongs to `svchost.exe`, and its id carries the input device's GUID where an app's
+    is all zeros. Windows keeps that session after the playing stops, so the mixer shows it only
+    while it is active. On your machine it was "Microphone (here come dat boi Hands-Free HF
+    Audio)". Its GUID is a capture device that the device enumerator no longer lists (the phone is
+    disconnected) but the endpoint store (`HKLM\...\MMDevices\Audio\Capture`) still has, so that
+    store is what's checked.
+
 ## Found on your machine
 
 - **A native leak in the obvious design.** Windows hands back the same COM object for a session

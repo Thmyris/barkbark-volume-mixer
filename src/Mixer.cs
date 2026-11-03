@@ -28,6 +28,11 @@ namespace BetterMixer
         public Guid Grouping;
         public string DisplayName = "";     // resolved; "" when the app set none
         public string IconPath = "";        // as the app set it; "" when none
+        public int State;                   // AudioSessionStateInactive or Active
+        // The GUID in the middle part of the instance id ("...\svchost.exe%b{guid}|..."). It is all
+        // zeros for apps; for Windows playing an input device ("Listen to this device", a
+        // Bluetooth hands-free call) it is that device's GUID.
+        public readonly Guid SourceGuid;
         public bool Gone;
 
         IAudioSessionControl2 control;
@@ -42,6 +47,8 @@ namespace BetterMixer
             IsSystem = isSystem;
             MultiProcess = multiProcess;
             Proc = proc;
+            string[] parts = instanceId.Split('|');
+            if (parts.Length > 1) CoreAudio.TryTrailingGuid(parts[1], out SourceGuid);
         }
 
         // Takes the session's COM object from the latest enumeration.
@@ -84,6 +91,7 @@ namespace BetterMixer
             {
                 int state;
                 if (control.GetState(out state) != 0 || state == CoreAudio.AudioSessionStateExpired) { Gone = true; return; }
+                State = state;
                 // A shared session outlives the process that made it; Windows expires it when the last one leaves.
                 int pid;
                 if (control.GetProcessId(out pid) == CoreAudio.AUDCLNT_S_NO_SINGLE_PROCESS) MultiProcess = true;
@@ -191,6 +199,7 @@ namespace BetterMixer
         readonly HashSet<string> ignored = new HashSet<string>();   // sessions of exited processes
         readonly Dictionary<string, long> firstSeen = new Dictionary<string, long>();   // kept across device switches
         long nextOrder;
+        readonly Dictionary<Guid, bool> inputDevice = new Dictionary<Guid, bool>();   // CoreAudio.IsInputDevice, cached
 
         IMMDevice device;
         IAudioEndpointVolume endpointVolume;
@@ -421,7 +430,7 @@ namespace BetterMixer
             List<AppGroup> result = new List<AppGroup>();
             foreach (Session s in ordered)
             {
-                if (s.Gone) continue;
+                if (s.Gone || HiddenInput(s)) continue;
                 string key = s.IsSystem ? SystemKey : s.Grouping != Guid.Empty ? s.Grouping.ToString() : s.InstanceId;
                 AppGroup g;
                 if (!byKey.TryGetValue(key, out g))
@@ -441,10 +450,11 @@ namespace BetterMixer
                 return a.Sessions[0].Order.CompareTo(b.Sessions[0].Order);
             });
 
+            foreach (AppGroup g in result) Describe(g);
+
             Dictionary<string, int> nameCount = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
             foreach (AppGroup g in result)
             {
-                Describe(g);
                 int n;
                 nameCount.TryGetValue(g.Name, out n);
                 nameCount[g.Name] = n + 1;
@@ -452,6 +462,22 @@ namespace BetterMixer
             }
             return result;
         }
+
+        // Windows playing an input device: "Listen to this device", or a Bluetooth hands-free call.
+        // Windows keeps such a session after the listening stops, so it is shown only while it plays.
+        public bool PlaysInput(Session s)
+        {
+            if (s.SourceGuid == Guid.Empty) return false;
+            bool input;
+            if (!inputDevice.TryGetValue(s.SourceGuid, out input))
+            {
+                if (inputDevice.Count >= 256) inputDevice.Clear();
+                inputDevice[s.SourceGuid] = input = CoreAudio.IsInputDevice(s.SourceGuid);
+            }
+            return input;
+        }
+
+        bool HiddenInput(Session s) { return PlaysInput(s) && s.State != CoreAudio.AudioSessionStateActive; }
 
         // Name: the first display name an app set, else its exe's description.
         // Icon: the first icon path an app set, else its exe's icon.

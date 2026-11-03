@@ -3,6 +3,7 @@
 // Interface methods are declared in vtable order; a method that is never called still has to be
 // declared when a later one in the same interface is used.
 using System;
+using Microsoft.Win32;
 using System.Runtime.InteropServices;
 
 namespace BetterMixer
@@ -140,7 +141,7 @@ namespace BetterMixer
         public const int AudioSessionStateInactive = 0;
         public const int AudioSessionStateActive = 1;
         public const int AudioSessionStateExpired = 2;
-        public const int AUDCLNT_S_NO_SINGLE_PROCESS = 0x08890013;   // GetProcessId: a session of several processes
+        public const int AUDCLNT_S_NO_SINGLE_PROCESS = 0x0889000D;   // GetProcessId: a session of several processes
         public const uint AUDCLNT_STREAMFLAGS_CROSSPROCESS = 0x00010000;
 
         public static readonly PropertyKey FriendlyNameKey = MakeKey("a45c254e-df1c-4efd-8020-67d146a850e0", 14);
@@ -174,6 +175,28 @@ namespace BetterMixer
                 return result;
             }
             finally { Release(col); }
+        }
+
+        // True when g names an input device (microphone, line-in) Windows knows, present or not.
+        // Read from the endpoint store itself: the device enumerator leaves out some that are gone
+        // (a Bluetooth hands-free mic whose phone disconnected) while Windows still keeps a session
+        // that plays them.
+        public static bool IsInputDevice(Guid g)
+        {
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture\" + g.ToString("B")))
+                    return k != null;
+            }
+            catch (Exception) { return false; }
+        }
+
+        // The "{guid}" at the end of s.
+        public static bool TryTrailingGuid(string s, out Guid g)
+        {
+            g = Guid.Empty;
+            int open = s.LastIndexOf('{');
+            return open >= 0 && s.EndsWith("}", StringComparison.Ordinal) && Guid.TryParse(s.Substring(open), out g);
         }
 
         // The id of the default output device, or "" when there is none.

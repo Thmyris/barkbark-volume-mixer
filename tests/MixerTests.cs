@@ -230,12 +230,30 @@ static class MixerTests
             }
             else Info("no Store app has a session now; package logo and name checks skipped");
 
-            // Every app that has a session now gets a channel (nothing Windows lists is hidden).
+            // Every app that has a session now gets a channel. The one exception: Windows playing an
+            // input device ("Listen to this device", a hands-free call) shows only while it plays.
             Dictionary<string, string> live = Independent.AllSessions();
             int shownSessions = Ui(delegate { form.PollNow(); int n = 0; foreach (AppGroup g in form.Mixer.Groups) n += g.Sessions.Count; return n; });
             int liveHere = Independent.LiveSessionCount();
-            Check("helpers", "every live session on the device is shown", shownSessions == liveHere,
+            Check("helpers", "every live session on the device is shown, except idle input playback", shownSessions == liveHere,
                 shownSessions + " shown, " + liveHere + " live (" + live.Count + " on all devices)");
+
+            Dictionary<string, string> inputs = Independent.InputSessions();
+            if (inputs.Count == 0) Info("no session plays an input device now; the input playback check is skipped");
+            else
+            {
+                List<string> wrong = new List<string>();
+                Ui(delegate
+                {
+                    HashSet<string> shown = new HashSet<string>();
+                    foreach (AppGroup g in form.Mixer.Groups) foreach (Session s in g.Sessions) shown.Add(s.InstanceId);
+                    foreach (KeyValuePair<string, string> kv in inputs)
+                        if (shown.Contains(kv.Key) != (kv.Value == "active")) wrong.Add(kv.Value + " " + kv.Key);
+                    return 0;
+                });
+                Check("helpers", "Windows playing a microphone shows only while it plays (" + string.Join(", ", new List<string>(inputs.Values).ToArray()) + ")",
+                    wrong.Count == 0, string.Join("; ", wrong.ToArray()));
+            }
         }
     }
 
@@ -1142,7 +1160,8 @@ static class Independent
                         string id;
                         c.GetSessionInstanceIdentifier(out id);
                         bool shared = hr == CoreAudio.AUDCLNT_S_NO_SINGLE_PROCESS || (id != null && id.EndsWith("%b#"));
-                        if (c.IsSystemSoundsSession() == 0 || shared || Running(p)) count++;
+                        bool idleInput = PlaysInput(id) && state != CoreAudio.AudioSessionStateActive;
+                        if ((c.IsSystemSoundsSession() == 0 || shared || Running(p)) && !idleInput) count++;
                     }
                     else if (!found && p == pid) { result = f(c); found = true; }
                 }
@@ -1153,6 +1172,52 @@ static class Independent
         CoreAudio.Release(mgr);
         CoreAudio.Release(dev);
         if (f == null) return (T)(object)count;
+        return result;
+    }
+
+    // Windows playing an input device: the middle part of the session id ends in that input
+    // device's GUID, which has a key in the endpoint store.
+    public static bool PlaysInput(string id)
+    {
+        if (id == null) return false;
+        string[] parts = id.Split('|');
+        int b = parts.Length > 1 ? parts[1].LastIndexOf("%b{", StringComparison.Ordinal) : -1;
+        if (b < 0) return false;
+        string guid = parts[1].Substring(b + 2);
+        using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture\" + guid))
+            return k != null;
+    }
+
+    // Instance ids of the default device's sessions that play an input device, with "active" or "idle".
+    public static Dictionary<string, string> InputSessions()
+    {
+        Dictionary<string, string> result = new Dictionary<string, string>();
+        IMMDevice dev;
+        if (En.GetDefaultAudioEndpoint(CoreAudio.eRender, CoreAudio.eConsole, out dev) != 0) return result;
+        IAudioSessionManager2 mgr = CoreAudio.Activate<IAudioSessionManager2>(dev);
+        IAudioSessionEnumerator se;
+        if (mgr != null && mgr.GetSessionEnumerator(out se) == 0)
+        {
+            int n;
+            se.GetCount(out n);
+            for (int i = 0; i < n; i++)
+            {
+                object o;
+                if (se.GetSession(i, out o) != 0) continue;
+                IAudioSessionControl2 c = (IAudioSessionControl2)o;
+                int state;
+                string id;
+                c.GetState(out state);
+                c.GetSessionInstanceIdentifier(out id);
+                if (state != CoreAudio.AudioSessionStateExpired && PlaysInput(id))
+                    result[id] = state == CoreAudio.AudioSessionStateActive ? "active" : "idle";
+                CoreAudio.Release(o);
+            }
+            CoreAudio.Release(se);
+        }
+        CoreAudio.Release(mgr);
+        CoreAudio.Release(dev);
         return result;
     }
 
