@@ -1,0 +1,284 @@
+// What the mixer shows for an app: its name, its icon, and whether its process still runs.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace BetterMixer
+{
+    // One process that owns audio sessions. Holds a process handle, so a reused PID is never
+    // mistaken for the old process.
+    public sealed class ProcInfo : IDisposable
+    {
+        public readonly int Pid;
+        public readonly string ExePath;       // "" when Windows does not tell us
+        public readonly string Description;   // the exe's file description, else its name
+        IntPtr handle;
+        readonly bool missing;                // no process has this PID
+
+        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, SYNCHRONIZE = 0x00100000;
+        const int ERROR_INVALID_PARAMETER = 87;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll")]
+        static extern uint WaitForSingleObject(IntPtr h, uint ms);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern bool QueryFullProcessImageNameW(IntPtr h, int flags, StringBuilder name, ref int size);
+
+        public ProcInfo(int pid)
+        {
+            Pid = pid;
+            handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, false, pid);
+            missing = handle == IntPtr.Zero && Marshal.GetLastWin32Error() == ERROR_INVALID_PARAMETER;
+            ExePath = "";
+            if (handle != IntPtr.Zero)
+            {
+                StringBuilder sb = new StringBuilder(1024);
+                int size = sb.Capacity;
+                if (QueryFullProcessImageNameW(handle, 0, sb, ref size)) ExePath = sb.ToString();
+            }
+            Description = Describe(pid, ExePath);
+        }
+
+        // False once the process has exited. A process we may not open counts as running;
+        // its sessions still leave when Windows expires them.
+        public bool Alive
+        {
+            get
+            {
+                if (missing) return false;
+                return handle == IntPtr.Zero || WaitForSingleObject(handle, 0) != 0;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (handle != IntPtr.Zero) CloseHandle(handle);
+            handle = IntPtr.Zero;
+        }
+
+        static string Describe(int pid, string exe)
+        {
+            if (exe.Length > 0)
+            {
+                try
+                {
+                    FileVersionInfo fv = FileVersionInfo.GetVersionInfo(exe);
+                    string d = (fv.FileDescription ?? "").Trim();
+                    if (d.Length == 0) d = (fv.ProductName ?? "").Trim();
+                    if (d.Length > 0) return d;
+                }
+                catch { }
+                return Path.GetFileNameWithoutExtension(exe);
+            }
+            try { using (Process p = Process.GetProcessById(pid)) return p.ProcessName; }
+            catch { return "Process " + pid; }
+        }
+    }
+
+    // ProcInfo per PID, renewed when a PID turns out to belong to a new process.
+    public sealed class ProcCache : IDisposable
+    {
+        readonly Dictionary<int, ProcInfo> byPid = new Dictionary<int, ProcInfo>();
+
+        public ProcInfo Get(int pid)
+        {
+            ProcInfo p;
+            if (byPid.TryGetValue(pid, out p))
+            {
+                if (p.Alive) return p;
+                p.Dispose();
+            }
+            p = new ProcInfo(pid);
+            byPid[pid] = p;
+            return p;
+        }
+
+        // Drops every entry whose PID is not in keep.
+        public void Prune(HashSet<int> keep)
+        {
+            List<int> gone = new List<int>();
+            foreach (KeyValuePair<int, ProcInfo> kv in byPid) if (!keep.Contains(kv.Key)) gone.Add(kv.Key);
+            foreach (int pid in gone)
+            {
+                byPid[pid].Dispose();
+                byPid.Remove(pid);
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (ProcInfo p in byPid.Values) p.Dispose();
+            byPid.Clear();
+        }
+    }
+
+    public static class Names
+    {
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+        static extern int SHLoadIndirectString(string source, StringBuilder output, int size, IntPtr reserved);
+
+        static readonly Dictionary<string, string> resolved = new Dictionary<string, string>();
+
+        // Resolves "@file,-id" and "@{package?ms-resource://...}" strings; returns others as they are,
+        // and "" when an indirect string cannot be resolved.
+        public static string Resolve(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            s = s.Trim();
+            if (!s.StartsWith("@")) return s;
+            string r;
+            if (resolved.TryGetValue(s, out r)) return r;
+            StringBuilder sb = new StringBuilder(512);
+            r = SHLoadIndirectString(s, sb, sb.Capacity, IntPtr.Zero) == 0 ? sb.ToString().Trim() : "";
+            if (resolved.Count < 1000) resolved[s] = r;
+            return r;
+        }
+    }
+
+    // Loads icons as bitmaps at a given pixel size and caches them. Sources:
+    //   "path"            a session icon path: "file,index", "@file,-resid", or an .ico file
+    //   "exe:<exe path>"  the icon of an exe, else its package logo (Store apps), else a generic one
+    public sealed class IconCache : IDisposable
+    {
+        readonly Dictionary<string, Bitmap> cache = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern uint PrivateExtractIconsW(string file, int index, int cx, int cy, IntPtr[] icons, int[] ids, uint count, uint flags);
+        [DllImport("user32.dll")]
+        static extern bool DestroyIcon(IntPtr h);
+
+        public Bitmap Get(string source, int size)
+        {
+            if (string.IsNullOrEmpty(source)) source = "exe:";
+            string key = size + "|" + source;
+            Bitmap b;
+            if (cache.TryGetValue(key, out b)) return b;
+            b = null;
+            try
+            {
+                if (source.StartsWith("exe:")) b = FromExe(source.Substring(4), size);
+                else b = FromIconPath(source, size);
+            }
+            catch { b = null; }
+            if (b == null) b = Generic(size);
+            cache[key] = b;
+            return b;
+        }
+
+        static Bitmap FromIconPath(string path, int size)
+        {
+            string file = path.Trim();
+            if (file.StartsWith("@")) file = file.Substring(1);
+            int index = 0;
+            int comma = file.LastIndexOf(',');
+            int parsed;
+            if (comma > 0 && int.TryParse(file.Substring(comma + 1).Trim(), out parsed))
+            {
+                index = parsed;
+                file = file.Substring(0, comma);
+            }
+            file = Environment.ExpandEnvironmentVariables(file.Trim().Trim('"'));
+            if (file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return FromPng(file, size);
+            return Extract(file, index, size);
+        }
+
+        static Bitmap FromExe(string exe, int size)
+        {
+            if (exe.Length == 0 || !File.Exists(exe)) return null;
+            Bitmap b = Extract(exe, 0, size);
+            if (b != null) return b;
+            string png = PackageLogo(exe, size);
+            return png != null ? FromPng(png, size) : null;
+        }
+
+        // A negative index is a resource id, as in "mmres.dll,-3010".
+        static Bitmap Extract(string file, int index, int size)
+        {
+            if (!File.Exists(file)) return null;
+            IntPtr[] icons = new IntPtr[1];
+            if (PrivateExtractIconsW(file, index, size, size, icons, null, 1, 0) != 1 || icons[0] == IntPtr.Zero) return null;
+            try
+            {
+                using (Icon ic = Icon.FromHandle(icons[0]))
+                using (Bitmap raw = ic.ToBitmap())
+                    return Fit(raw, size);
+            }
+            finally { DestroyIcon(icons[0]); }
+        }
+
+        static Bitmap FromPng(string file, int size)
+        {
+            if (!File.Exists(file)) return null;
+            using (Bitmap raw = new Bitmap(file)) return Fit(raw, size);
+        }
+
+        static Bitmap Fit(Image src, int size)
+        {
+            Bitmap b = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(src, new Rectangle(0, 0, size, size));
+            }
+            return b;
+        }
+
+        static Bitmap Generic(int size)
+        {
+            using (Bitmap raw = SystemIcons.Application.ToBitmap()) return Fit(raw, size);
+        }
+
+        // A Store (MSIX) app's exe often has no icon; its logo is a set of PNGs named in
+        // AppxManifest.xml. Picks the smallest one at least `size` wide (else the largest),
+        // preferring the "unplated" variants drawn for the taskbar.
+        static string PackageLogo(string exe, int size)
+        {
+            string dir = Path.GetDirectoryName(exe);
+            string manifest = Path.Combine(dir, "AppxManifest.xml");
+            if (!File.Exists(manifest)) return null;
+            Match m = Regex.Match(File.ReadAllText(manifest), "Square44x44Logo=\"([^\"]+)\"");
+            if (!m.Success) return null;
+            string logo = Path.Combine(dir, m.Groups[1].Value);
+            string logoDir = Path.GetDirectoryName(logo);
+            string stem = Path.GetFileNameWithoutExtension(logo);
+            if (!Directory.Exists(logoDir)) return null;
+
+            foreach (string pattern in new string[] { ".targetsize-*_altform-unplated.png", ".targetsize-*.png" })
+            {
+                SortedDictionary<int, string> bySize = new SortedDictionary<int, string>();
+                foreach (string f in Directory.GetFiles(logoDir, stem + pattern))
+                {
+                    string name = Path.GetFileName(f);
+                    if (pattern == ".targetsize-*.png" && name.Contains("_")) continue;   // plain ones only
+                    Match sm = Regex.Match(name, @"\.targetsize-(\d+)");
+                    int px;
+                    if (sm.Success && int.TryParse(sm.Groups[1].Value, out px) && !bySize.ContainsKey(px)) bySize[px] = f;
+                }
+                string best = null;
+                foreach (KeyValuePair<int, string> p in bySize)
+                {
+                    best = p.Value;
+                    if (p.Key >= size) break;
+                }
+                if (best != null) return best;
+            }
+            return File.Exists(logo) ? logo : null;
+        }
+
+        public void Dispose()
+        {
+            foreach (Bitmap b in cache.Values) b.Dispose();
+            cache.Clear();
+        }
+    }
+}

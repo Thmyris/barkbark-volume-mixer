@@ -1,0 +1,228 @@
+// Windows Core Audio interop: output devices, device volume, audio sessions and peak meters.
+// Every method is [PreserveSig] so HRESULTs come back as ints instead of exceptions.
+// Interface methods are declared in vtable order; a method that is never called still has to be
+// declared when a later one in the same interface is used.
+using System;
+using System.Runtime.InteropServices;
+
+namespace BetterMixer
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PropertyKey { public Guid fmtid; public int pid; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PropVariant { public ushort vt; public ushort r1, r2, r3; public IntPtr p; public IntPtr p2; }
+
+    [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetAt(int index, out PropertyKey key);
+        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+    }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int Item(int index, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+        [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetState(out int state);
+    }
+
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioEndpointVolume
+    {
+        [PreserveSig] int RegisterControlChangeNotify(IntPtr notify);
+        [PreserveSig] int UnregisterControlChangeNotify(IntPtr notify);
+        [PreserveSig] int GetChannelCount(out uint count);
+        [PreserveSig] int SetMasterVolumeLevel(float levelDb, ref Guid context);
+        [PreserveSig] int SetMasterVolumeLevelScalar(float level, ref Guid context);
+        [PreserveSig] int GetMasterVolumeLevel(out float levelDb);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float level);
+        [PreserveSig] int SetChannelVolumeLevel(uint channel, float levelDb, ref Guid context);
+        [PreserveSig] int SetChannelVolumeLevelScalar(uint channel, float level, ref Guid context);
+        [PreserveSig] int GetChannelVolumeLevel(uint channel, out float levelDb);
+        [PreserveSig] int GetChannelVolumeLevelScalar(uint channel, out float level);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+        [PreserveSig] int GetVolumeStepInfo(out uint step, out uint stepCount);
+        [PreserveSig] int VolumeStepUp(ref Guid context);
+        [PreserveSig] int VolumeStepDown(ref Guid context);
+        [PreserveSig] int QueryHardwareSupport(out uint mask);
+        [PreserveSig] int GetVolumeRange(out float minDb, out float maxDb, out float incrementDb);
+    }
+
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioMeterInformation
+    {
+        [PreserveSig] int GetPeakValue(out float peak);
+    }
+
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioSessionManager2
+    {
+        [PreserveSig] int GetAudioSessionControl(IntPtr sessionGuid, int streamFlags, out IntPtr control);
+        [PreserveSig] int GetSimpleAudioVolume(IntPtr sessionGuid, int streamFlags, out IntPtr volume);
+        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioSessionEnumerator
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetSession(int index, [MarshalAs(UnmanagedType.IUnknown)] out object session);
+    }
+
+    [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioSessionControl2
+    {
+        [PreserveSig] int GetState(out int state);
+        [PreserveSig] int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+        [PreserveSig] int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name, ref Guid context);
+        [PreserveSig] int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
+        [PreserveSig] int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string path, ref Guid context);
+        [PreserveSig] int GetGroupingParam(out Guid grouping);
+        [PreserveSig] int SetGroupingParam(ref Guid grouping, ref Guid context);
+        [PreserveSig] int RegisterAudioSessionNotification(IntPtr events);
+        [PreserveSig] int UnregisterAudioSessionNotification(IntPtr events);
+        [PreserveSig] int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        [PreserveSig] int GetProcessId(out int pid);
+        [PreserveSig] int IsSystemSoundsSession();
+    }
+
+    [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface ISimpleAudioVolume
+    {
+        [PreserveSig] int SetMasterVolume(float level, ref Guid context);
+        [PreserveSig] int GetMasterVolume(out float level);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+
+    [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioClient
+    {
+        [PreserveSig] int Initialize(int shareMode, uint streamFlags, long bufferDuration, long periodicity,
+                                     IntPtr format, ref Guid audioSessionGuid);
+        [PreserveSig] int GetBufferSize(out uint frames);
+        [PreserveSig] int GetStreamLatency(out long latency);
+        [PreserveSig] int GetCurrentPadding(out uint frames);
+        [PreserveSig] int IsFormatSupported(int shareMode, IntPtr format, out IntPtr closestMatch);
+        [PreserveSig] int GetMixFormat(out IntPtr format);
+    }
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+    public class MMDeviceEnumeratorComObject { }
+
+    public static class CoreAudio
+    {
+        public const int eRender = 0;
+        public const int eConsole = 0;
+        public const int DEVICE_STATE_ACTIVE = 1;
+        public const int CLSCTX_ALL = 23;
+        public const int AudioSessionStateInactive = 0;
+        public const int AudioSessionStateActive = 1;
+        public const int AudioSessionStateExpired = 2;
+
+        public static readonly PropertyKey FriendlyNameKey = MakeKey("a45c254e-df1c-4efd-8020-67d146a850e0", 14);
+        public static readonly PropertyKey DeviceDescKey = MakeKey("a45c254e-df1c-4efd-8020-67d146a850e0", 2);
+        public static readonly PropertyKey IconPathKey = MakeKey("259abffc-50a7-47ce-af08-68c9a7d73366", 12);
+
+        static PropertyKey MakeKey(string fmtid, int pid)
+        {
+            PropertyKey k = new PropertyKey();
+            k.fmtid = new Guid(fmtid);
+            k.pid = pid;
+            return k;
+        }
+
+        public static IMMDeviceEnumerator CreateEnumerator()
+        {
+            return (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+        }
+
+        // The caller releases each returned device (Release) when done with it.
+        public static IMMDevice[] ActiveRenderDevices(IMMDeviceEnumerator en)
+        {
+            IMMDeviceCollection col;
+            if (en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, out col) != 0) return new IMMDevice[0];
+            try
+            {
+                int n;
+                if (col.GetCount(out n) != 0) return new IMMDevice[0];
+                IMMDevice[] result = new IMMDevice[n];
+                for (int i = 0; i < n; i++) col.Item(i, out result[i]);
+                return result;
+            }
+            finally { Release(col); }
+        }
+
+        // The id of the default output device, or "" when there is none.
+        public static string DefaultRenderId(IMMDeviceEnumerator en)
+        {
+            IMMDevice d;
+            if (en.GetDefaultAudioEndpoint(eRender, eConsole, out d) != 0 || d == null) return "";
+            try { return DeviceId(d); }
+            finally { Release(d); }
+        }
+
+        // Releases COM objects now instead of leaving them to the GC's finalizer.
+        public static void Release(object o)
+        {
+            if (o == null || !Marshal.IsComObject(o)) return;
+            try { Marshal.ReleaseComObject(o); } catch { }
+        }
+
+        public static string DeviceId(IMMDevice d)
+        {
+            string id;
+            return d.GetId(out id) == 0 && id != null ? id : "";
+        }
+
+        // A string property of a device, or "" when it is missing.
+        public static string StringProp(IMMDevice d, PropertyKey key)
+        {
+            IPropertyStore ps;
+            if (d.OpenPropertyStore(0, out ps) != 0 || ps == null) return "";
+            try
+            {
+                PropVariant v;
+                if (ps.GetValue(ref key, out v) != 0) return "";
+                try { return v.vt == 31 && v.p != IntPtr.Zero ? Marshal.PtrToStringUni(v.p) : ""; } // 31 = VT_LPWSTR
+                finally { PropVariantClear(ref v); }
+            }
+            finally { Release(ps); }
+        }
+
+        [DllImport("ole32.dll")]
+        static extern int PropVariantClear(ref PropVariant v);
+
+        // Activates one of the device's audio interfaces (endpoint volume, meter, session manager).
+        public static T Activate<T>(IMMDevice d) where T : class
+        {
+            Guid iid = typeof(T).GUID;
+            object o;
+            if (d.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out o) != 0 || o == null) return null;
+            T t = o as T;
+            if (t == null) Release(o);
+            return t;
+        }
+    }
+}

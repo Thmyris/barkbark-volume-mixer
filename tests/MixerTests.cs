@@ -1,0 +1,900 @@
+// End-to-end tests of the mixer window against the real Windows audio stack.
+//
+//   MixerTests.exe <out dir>
+//
+// The window runs in this process, invisible and unable to take the foreground (QuietWindows,
+// MixerForm.TestMode). Apps are played by MixerProbe.exe, which owns a session but never makes a
+// sound. Real apps' levels are only read, never changed. The device level is changed by one step
+// and put back at once. Results go to <out dir>\results.txt; the exit code is the failure count.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using BetterMixer;
+
+static class MixerTests
+{
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    const int WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_MOUSEWHEEL = 0x20A, WM_KEYDOWN = 0x100;
+    const int MK_LBUTTON = 1, VK_UP = 0x26, VK_NEXT = 0x22, VK_M = 0x4D;
+
+    // Budgets. Reaction: from a change to the result being visible (UI -> audio, audio -> UI).
+    const int ReactionBudgetMs = 100;
+    const int AppearBudgetMs = 600;      // a new app's channel (the app list is polled ~4 times a second)
+    const int StartupBudgetMs = 1000;
+
+    static MixerForm form;
+    static string outDir, binDir;
+    static readonly StringBuilder report = new StringBuilder();
+    static int failures;
+    static readonly Stopwatch clock = Stopwatch.StartNew();
+    static double ctorMs = -1, shownMs = -1, firstPaintMs = -1;
+    static readonly List<string> probeTags = new List<string>();
+    static readonly Dictionary<string, int> probePids = new Dictionary<string, int>();
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        outDir = Path.GetFullPath(args.Length > 0 ? args[0] : "out");
+        binDir = AppDomain.CurrentDomain.BaseDirectory;
+        Directory.CreateDirectory(outDir);
+
+        QuietWindows.Install();
+        MixerForm.TestMode = true;
+        MixerForm.DataDir = Path.Combine(outDir, "data");
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+
+        double t0 = clock.Elapsed.TotalMilliseconds;
+        form = new MixerForm();
+        ctorMs = clock.Elapsed.TotalMilliseconds - t0;
+        form.Opacity = 0;
+        form.ShowInTaskbar = false;
+        form.DeviceStrip.Paint += delegate { if (firstPaintMs < 0) firstPaintMs = clock.Elapsed.TotalMilliseconds - t0; };
+        form.Shown += delegate
+        {
+            shownMs = clock.Elapsed.TotalMilliseconds - t0;
+            Thread worker = new Thread(RunAll);
+            worker.IsBackground = true;
+            worker.Start();
+        };
+        Application.Run(form);
+        File.WriteAllText(Path.Combine(outDir, "results.txt"), report.ToString());
+        return failures;
+    }
+
+    static void RunAll()
+    {
+        Dictionary<string, string> realBefore = null;
+        try
+        {
+            realBefore = Independent.AllSessions();
+            Step("startup", TestStartup);
+            Step("device", TestDevice);
+            Step("system sounds", TestSystemSounds);
+            Step("helpers", TestHelpers);
+            Step("apps appear", TestAppsAppear);
+            Step("set level from the mixer", TestSetFromUi);
+            Step("mouse", TestMouse);
+            Step("keyboard", TestKeyboard);
+            Step("changes made elsewhere", TestExternalChanges);
+            Step("app exits", TestRemoval);
+            Step("device level", TestDeviceLevel);
+            Step("device switch", TestDeviceSwitch);
+            Step("second copy", TestShowMessage);
+            Step("scrolling", TestScrolling);
+            Step("latency", TestLatency);
+            Step("snapshot", TestSnapshot);
+            Step("leak", TestLeak);
+        }
+        catch (Exception ex) { Fail("harness", ex.ToString()); }
+        finally
+        {
+            try { StopProbes(); } catch (Exception ex) { Fail("stopping probes", ex.ToString()); }
+            if (realBefore != null)
+                Step("real apps", delegate
+                {
+                    Dictionary<string, string> realAfter = Independent.AllSessions();
+                    List<string> changed = new List<string>();
+                    foreach (KeyValuePair<string, string> kv in realBefore)
+                    {
+                        string now;
+                        if (realAfter.TryGetValue(kv.Key, out now) && now != kv.Value) changed.Add(kv.Value + " -> " + now);
+                    }
+                    Check("real apps", "levels and mutes of the apps that were running are untouched (" + realBefore.Count + " sessions)",
+                        changed.Count == 0, string.Join("; ", changed.ToArray()));
+                    Info("real sessions at the start: " + string.Join("; ", new List<string>(realBefore.Values).ToArray()));
+                });
+            Check("focus", "no window of the test took the foreground (" + QuietWindows.ForegroundHits + " hits, " +
+                QuietWindows.RefusedActivations + " activations refused)",
+                QuietWindows.ForegroundHits == 0 && !QuietWindows.ForegroundIsSelf(),
+                string.Join("; ", QuietWindows.ForegroundLog.ToArray()));
+            Line(string.Format("SUMMARY failures={0}", failures));
+            try { form.Invoke((MethodInvoker)delegate { form.Close(); }); } catch { }
+        }
+    }
+
+    // ---- tests ----
+
+    static void TestStartup()
+    {
+        Info("window constructed in " + F(ctorMs) + " ms, shown at " + F(shownMs) + " ms, first paint " +
+             (firstPaintMs < 0 ? "not yet" : F(firstPaintMs) + " ms"));
+        Check("startup", "window built and shown within " + StartupBudgetMs + " ms", shownMs >= 0 && shownMs < StartupBudgetMs, F(shownMs) + " ms");
+    }
+
+    static void TestDevice()
+    {
+        string def = Independent.DefaultId();
+        string shown = Ui(delegate { return form.Mixer.Device != null ? form.Mixer.Device.Id : ""; });
+        Check("device", "shows the default output device", shown == def && def.Length > 0, shown + " vs " + def);
+        float master; bool mute;
+        Independent.Master(out master, out mute);
+        int pct = Ui(delegate { return form.DeviceStrip.Percent; });
+        bool m = Ui(delegate { return form.DeviceStrip.Muted; });
+        Check("device", "device channel shows the device level and mute", pct == (int)Math.Round(master * 100) && m == mute,
+            pct + "/" + m + " vs " + master + "/" + mute);
+        string title = Ui(delegate { return form.Text; });
+        string name = Ui(delegate { return form.Mixer.Device.Name; });
+        Check("device", "window title names the device", title == "Volume Mixer - " + name, title);
+        int items = Ui(delegate { return form.DeviceBox.Items.Count; });
+        int devices = Independent.DeviceCount();
+        Check("device", "device list has every active output device", items == devices, items + " vs " + devices);
+    }
+
+    static void TestSystemSounds()
+    {
+        string first = Ui(delegate { return form.Mixer.Groups.Count > 0 && form.Mixer.Groups[0].IsSystem ? form.Mixer.Groups[0].Key : ""; });
+        Check("system sounds", "System Sounds is the first app channel", first == Mixer.SystemKey, first);
+        string title = Ui(delegate { ChannelStrip s = form.StripFor(Mixer.SystemKey); return s != null ? s.Title : ""; });
+        string expected = Names.Resolve(@"@%SystemRoot%\System32\AudioSrv.Dll,-202");
+        Check("system sounds", "named as Windows names it", title == expected && title.Length > 0, "'" + title + "' vs '" + expected + "'");
+    }
+
+    static void TestHelpers()
+    {
+        using (ProcInfo me = new ProcInfo(Process.GetCurrentProcess().Id))
+            Check("helpers", "own process is alive and has its exe path", me.Alive &&
+                string.Equals(me.ExePath, Process.GetCurrentProcess().MainModule.FileName, StringComparison.OrdinalIgnoreCase), me.ExePath);
+        int unused = 4;
+        for (int pid = 0x3FFFFFF0; pid > 0x3FFF0000; pid -= 4)
+        {
+            try { Process.GetProcessById(pid).Dispose(); }
+            catch (ArgumentException) { unused = pid; break; }
+        }
+        using (ProcInfo none = new ProcInfo(unused))
+            Check("helpers", "a PID with no process counts as exited", !none.Alive, "pid " + unused);
+
+        using (IconCache ic = new IconCache())
+        {
+            string generic = Hash(ic.Get("exe:", 32));
+            Check("helpers", "System Sounds icon loads from its resource id",
+                Hash(ic.Get(@"@%SystemRoot%\System32\AudioSrv.Dll,-203", 32)) != generic, "");
+            Check("helpers", "device icon loads from its resource id",
+                Hash(ic.Get(@"%windir%\system32\mmres.dll,-3010", 32)) != generic, "");
+            Check("helpers", "exe icon loads", Hash(ic.Get("exe:" + Path.Combine(Environment.SystemDirectory, "notepad.exe"), 32)) != generic, "");
+            string store = Ui(delegate
+            {
+                foreach (AppGroup g in form.Mixer.Groups)
+                    foreach (Session s in g.Sessions)
+                        if (s.Proc != null && s.Proc.ExePath.IndexOf(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) >= 0)
+                            return s.Proc.ExePath;
+                return "";
+            });
+            if (store.Length > 0)
+                Check("helpers", "Store app without an exe icon gets its package logo (" + Path.GetFileName(store) + ")",
+                    Hash(ic.Get("exe:" + store, 32)) != generic, store);
+            else Info("no Store app has a session now; package logo check skipped");
+        }
+    }
+
+    static void TestAppsAppear()
+    {
+        Guid grouping = Guid.NewGuid();
+        Stopwatch sw = Stopwatch.StartNew();
+        int a = StartProbe("A", null, Guid.Empty);
+        long readyA = sw.ElapsedMilliseconds;
+        long ms;
+        bool seen = WaitUntil(delegate { return StripOf(a) != null; }, 3000, out ms);
+        Check("apps appear", "a new app gets a channel within " + AppearBudgetMs + " ms", seen && ms <= AppearBudgetMs,
+            seen ? ms + " ms after its session existed (probe ready at " + readyA + " ms)" : "never");
+        string title = Ui(delegate { ChannelStrip s = StripOf(a); return s != null ? s.Title : ""; });
+        Check("apps appear", "an app without a session name is named after its exe description", title == "Mixer Test Probe", title);
+
+        int b = StartProbe("B", "BVM Named Probe", Guid.Empty);
+        WaitUntil(delegate { return StripOf(b) != null; }, 3000, out ms);
+        title = Ui(delegate { ChannelStrip s = StripOf(b); return s != null ? s.Title : ""; });
+        Check("apps appear", "an app's own session name wins", title == "BVM Named Probe", title);
+
+        int c1 = StartProbe("C1", "BVM Group", grouping);
+        int c2 = StartProbe("C2", "BVM Group", grouping);
+        WaitUntil(delegate { AppGroup g = GroupOf(c1); return g != null && g.Sessions.Count == 2; }, 3000, out ms);
+        string detail = Ui(delegate
+        {
+            AppGroup g1 = GroupOf(c1), g2 = GroupOf(c2);
+            int strips = 0;
+            foreach (ChannelStrip s in form.Strips) if (s.Title == "BVM Group") strips++;
+            return (g1 != null && ReferenceEquals(g1, g2)) + " " + (g1 != null ? g1.Sessions.Count : 0) + " " + strips;
+        });
+        Check("apps appear", "sessions that share a grouping GUID share one channel", detail == "True 2 1", detail);
+
+        int d = StartProbe("D", null, Guid.Empty);
+        WaitUntil(delegate { return StripOf(d) != null; }, 3000, out ms);
+        title = Ui(delegate { ChannelStrip s = StripOf(d); return s != null ? s.Title : ""; });
+        Check("apps appear", "a second app with the same name is numbered", title == "Mixer Test Probe (2)", title);
+
+        string order = Ui(delegate
+        {
+            List<string> keys = new List<string>();
+            foreach (ChannelStrip s in form.Strips) keys.Add(s.Title);
+            return string.Join(" | ", keys.ToArray());
+        });
+        int ia = order.IndexOf("Mixer Test Probe |"), ib = order.IndexOf("BVM Named Probe"), ic = order.IndexOf("BVM Group"), id = order.IndexOf("Mixer Test Probe (2)");
+        Check("apps appear", "channels keep the order apps appeared in", ia >= 0 && ia < ib && ib < ic && ic < id, order);
+    }
+
+    static void TestSetFromUi()
+    {
+        int c1 = probePids["C1"], c2 = probePids["C2"];
+        Stopwatch sw = Stopwatch.StartNew();
+        Ui(delegate { StripOf(c1).UserSetPercent(37); return 0; });
+        long ms;
+        bool ok = WaitUntil(delegate { return Near(Independent.Volume(c1), 0.37f) && Near(Independent.Volume(c2), 0.37f); }, 1000, out ms);
+        Check("set level", "moving a group's channel sets every session in it, within " + ReactionBudgetMs + " ms", ok && ms <= ReactionBudgetMs,
+            Independent.Volume(c1) + " " + Independent.Volume(c2) + " after " + ms + " ms");
+        Ui(delegate { StripOf(c1).UserToggleMute(); return 0; });
+        ok = WaitUntil(delegate { return Independent.Mute(c1) && Independent.Mute(c2); }, 1000, out ms);
+        Check("set level", "muting a group's channel mutes every session in it", ok && ms <= ReactionBudgetMs, ms + " ms");
+        Ui(delegate { StripOf(c1).UserToggleMute(); return 0; });
+        ok = WaitUntil(delegate { return !Independent.Mute(c1) && !Independent.Mute(c2); }, 1000, out ms);
+        Check("set level", "and unmutes them", ok, ms + " ms");
+    }
+
+    static void TestMouse()
+    {
+        int a = probePids["A"];
+        IntPtr h = Ui(delegate { return StripOf(a).Handle; });
+        Point p80 = Ui(delegate { return StripOf(a).SliderPoint(80); });
+        Point p20 = Ui(delegate { return StripOf(a).SliderPoint(20); });
+        PostMessage(h, WM_LBUTTONDOWN, new IntPtr(MK_LBUTTON), LParam(p80));
+        long ms;
+        bool ok = WaitUntil(delegate { return Near(Independent.Volume(a), 0.80f); }, 1000, out ms);
+        Check("mouse", "clicking the slider sets that level", ok, Independent.Volume(a).ToString(CultureInfo.InvariantCulture));
+        PostMessage(h, WM_MOUSEMOVE, new IntPtr(MK_LBUTTON), LParam(p20));
+        PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, LParam(p20));
+        ok = WaitUntil(delegate { return Near(Independent.Volume(a), 0.20f); }, 1000, out ms);
+        Check("mouse", "dragging the slider follows the pointer", ok, Independent.Volume(a).ToString(CultureInfo.InvariantCulture));
+        bool dragging = Ui(delegate { return StripOf(a).Dragging; });
+        Check("mouse", "releasing the button ends the drag", !dragging, "");
+
+        Point mute = Ui(delegate { return StripOf(a).MuteButtonCenter(); });
+        PostMessage(h, WM_LBUTTONDOWN, new IntPtr(MK_LBUTTON), LParam(mute));
+        PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, LParam(mute));
+        ok = WaitUntil(delegate { return Independent.Mute(a); }, 1000, out ms);
+        Check("mouse", "the mute button mutes", ok, "");
+        PostMessage(h, WM_LBUTTONDOWN, new IntPtr(MK_LBUTTON), LParam(mute));
+        PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, LParam(mute));
+        ok = WaitUntil(delegate { return !Independent.Mute(a); }, 1000, out ms);
+        Check("mouse", "and unmutes", ok, "");
+
+        Point screen = Ui(delegate { ChannelStrip s = StripOf(a); return s.PointToScreen(new Point(s.Width / 2, s.Height / 2)); });
+        PostMessage(h, WM_MOUSEWHEEL, new IntPtr(120 << 16), LParam(screen));
+        ok = WaitUntil(delegate { return Near(Independent.Volume(a), 0.22f); }, 1000, out ms);
+        Check("mouse", "one wheel notch up adds " + ChannelStrip.WheelStep, ok, Independent.Volume(a).ToString(CultureInfo.InvariantCulture));
+        PostMessage(h, WM_MOUSEWHEEL, new IntPtr(unchecked((int)0xFFC40000)), LParam(screen));   // -60: half a notch down
+        Thread.Sleep(100);
+        bool unchanged = Near(Independent.Volume(a), 0.22f);
+        PostMessage(h, WM_MOUSEWHEEL, new IntPtr(unchecked((int)0xFFC40000)), LParam(screen));
+        ok = WaitUntil(delegate { return Near(Independent.Volume(a), 0.20f); }, 1000, out ms);
+        Check("mouse", "half notches (touchpads) add up to a full step", unchanged && ok, Independent.Volume(a).ToString(CultureInfo.InvariantCulture));
+    }
+
+    static void TestKeyboard()
+    {
+        int a = probePids["A"];
+        IntPtr h = Ui(delegate { return StripOf(a).Handle; });
+        PostMessage(h, WM_KEYDOWN, new IntPtr(VK_UP), new IntPtr(1));
+        long ms;
+        bool ok = WaitUntil(delegate { return Near(Independent.Volume(a), 0.21f); }, 1000, out ms);
+        Check("keyboard", "Up adds 1", ok, Independent.Volume(a).ToString(CultureInfo.InvariantCulture));
+        PostMessage(h, WM_KEYDOWN, new IntPtr(VK_NEXT), new IntPtr(1));
+        ok = WaitUntil(delegate { return Near(Independent.Volume(a), 0.11f); }, 1000, out ms);
+        Check("keyboard", "Page Down takes 10", ok, Independent.Volume(a).ToString(CultureInfo.InvariantCulture));
+        PostMessage(h, WM_KEYDOWN, new IntPtr(VK_M), new IntPtr(1));
+        ok = WaitUntil(delegate { return Independent.Mute(a); }, 1000, out ms);
+        PostMessage(h, WM_KEYDOWN, new IntPtr(VK_M), new IntPtr(1));
+        bool ok2 = WaitUntil(delegate { return !Independent.Mute(a); }, 1000, out ms);
+        Check("keyboard", "M mutes and unmutes", ok && ok2, "");
+    }
+
+    static void TestExternalChanges()
+    {
+        int a = probePids["A"];
+        Independent.SetVolume(a, 0.61f);
+        long ms;
+        bool ok = WaitUntil(delegate { return Ui(delegate { return StripOf(a).Percent; }) == 61; }, 1000, out ms);
+        Check("elsewhere", "a level set by another program shows within " + ReactionBudgetMs + " ms", ok && ms <= ReactionBudgetMs, ms + " ms");
+        Independent.SetMute(a, true);
+        ok = WaitUntil(delegate { return Ui(delegate { return StripOf(a).Muted; }); }, 1000, out ms);
+        Check("elsewhere", "mute set by another program shows within " + ReactionBudgetMs + " ms", ok && ms <= ReactionBudgetMs, ms + " ms");
+        Independent.SetMute(a, false);
+        WaitUntil(delegate { return !Ui(delegate { return StripOf(a).Muted; }); }, 1000, out ms);
+
+        int b = probePids["B"];
+        Independent.SetName(b, "BVM Renamed Probe");
+        ok = WaitUntil(delegate { ChannelStrip s = Ui(delegate { return StripOf(b); }); return s != null && Ui(delegate { return s.Title; }) == "BVM Renamed Probe"; }, 2000, out ms);
+        Check("elsewhere", "a new session name shows", ok, ms + " ms");
+    }
+
+    static void TestRemoval()
+    {
+        int a = probePids["A"];
+        StopProbe("A");
+        long ms;
+        bool gone = WaitUntil(delegate { return StripOf(a) == null; }, 4000, out ms);
+        Check("app exits", "its channel goes away within 1000 ms", gone && ms <= 1000, gone ? ms + " ms" : "still there");
+        string d = Ui(delegate { ChannelStrip s = StripOf(probePids["D"]); return s != null ? s.Title : ""; });
+        Info("after the first probe left, the second one's channel is named '" + d + "'");
+    }
+
+    static void TestDeviceLevel()
+    {
+        string def = Ui(delegate { return form.Mixer.DefaultId; });
+        float min, max;
+        Independent.Range(def, out min, out max);
+        bool defLocked = Ui(delegate { return form.Mixer.MasterLocked; });
+        Check("device level", "a device whose level Windows cannot change is shown locked (default: " + min + " to " + max + " dB)",
+            defLocked == (max - min < 0.01f) && Ui(delegate { return form.DeviceStrip.LevelLocked; }) == defLocked, defLocked.ToString());
+        if (defLocked)
+        {
+            int shown = Ui(delegate { return form.DeviceStrip.Percent; });
+            Ui(delegate { form.DeviceStrip.UserSetPercent(shown > 50 ? 10 : 90); form.DeviceStrip.Wheel(-120); return 0; });
+            Thread.Sleep(100);
+            Check("device level", "a locked level ignores the mouse and wheel", Ui(delegate { return form.DeviceStrip.Percent; }) == shown, "");
+        }
+
+        // The write path, on a device whose level can change. A device other than the default is
+        // preferred, so the one being listened on is left alone.
+        string target = "";
+        List<string> ids = Ui(delegate { List<string> l = new List<string>(); foreach (DeviceInfo d in form.Mixer.Devices) l.Add(d.Id); return l; });
+        ids.Remove(def);
+        ids.Add(def);
+        foreach (string id in ids)
+        {
+            Independent.Range(id, out min, out max);
+            if (max - min >= 0.01f) { target = id; break; }
+        }
+        if (target.Length == 0) { Info("no device with a changeable level; device level write skipped"); return; }
+        Ui(delegate { form.PickDevice(target); return 0; });
+        float before; bool muteBefore;
+        Independent.Master(target, out before, out muteBefore);
+        try
+        {
+            int pct = (int)Math.Round(before * 100);
+            int want = pct >= 50 ? pct - 10 : pct + 10;
+            Ui(delegate { form.DeviceStrip.UserSetPercent(want); return 0; });
+            long ms;
+            bool ok = WaitUntil(delegate { float v; bool m; Independent.Master(target, out v, out m); return Near(v, want / 100f); }, 1000, out ms);
+            Check("device level", "the device channel sets the device level, within " + ReactionBudgetMs + " ms (" + Name(target) + ", put back after)",
+                ok && ms <= ReactionBudgetMs, ms + " ms");
+            Ui(delegate { form.DeviceStrip.UserToggleMute(); return 0; });
+            ok = WaitUntil(delegate { float v; bool m; Independent.Master(target, out v, out m); return m != muteBefore; }, 1000, out ms);
+            Check("device level", "the device mute button toggles the device mute (put back after)", ok, ms + " ms");
+        }
+        finally
+        {
+            Independent.SetMaster(target, before, muteBefore);
+            Ui(delegate { form.PickDevice(def); return 0; });
+        }
+        float after; bool muteAfter;
+        Independent.Master(target, out after, out muteAfter);
+        Check("device level", "that device's level and mute are back as they were", Math.Abs(after - before) < 0.0001f && muteAfter == muteBefore,
+            before + "/" + muteBefore + " -> " + after + "/" + muteAfter);
+    }
+
+    static string Name(string id)
+    {
+        return Ui(delegate { DeviceInfo d = form.Mixer.Find(id); return d != null ? d.Name : id; });
+    }
+
+    static void TestDeviceSwitch()
+    {
+        string def = Ui(delegate { return form.Mixer.DefaultId; });
+        string other = Ui(delegate
+        {
+            foreach (DeviceInfo d in form.Mixer.Devices) if (d.Id != def) return d.Id;
+            return "";
+        });
+        if (other.Length == 0) { Info("only one output device; device switch skipped"); return; }
+        int b = probePids["B"];
+        string orderBefore = Ui(delegate { return Titles(); });
+        Ui(delegate { form.PickDevice(other); return 0; });
+        string state = Ui(delegate
+        {
+            return (form.Mixer.Device.Id == other) + " " + form.Mixer.FollowDefault + " " + (StripOf(b) == null) + " " +
+                form.Text.EndsWith(form.Mixer.Device.Name);
+        });
+        Check("device switch", "picking another device shows that device and its apps only", state == "True False True True", state);
+        Thread.Sleep(1200);   // a device poll must not jump back to the default
+        string still = Ui(delegate { return form.Mixer.Device.Id; });
+        Check("device switch", "a picked device stays picked", still == other, still);
+        Ui(delegate { form.PickDevice(def); return 0; });
+        state = Ui(delegate { return (form.Mixer.Device.Id == def) + " " + form.Mixer.FollowDefault + " " + (StripOf(b) != null); });
+        Check("device switch", "picking the default again follows the default and shows its apps", state == "True True True", state);
+        string orderAfter = Ui(delegate { return Titles(); });
+        Check("device switch", "the apps keep their order after switching away and back", orderAfter == orderBefore, orderBefore + "  ->  " + orderAfter);
+    }
+
+    static string Titles()
+    {
+        List<string> t = new List<string>();
+        foreach (ChannelStrip s in form.Strips) t.Add(s.Title);
+        return string.Join(" | ", t.ToArray());
+    }
+
+    static void TestShowMessage()
+    {
+        IntPtr h = Ui(delegate { return form.Handle; });
+        int before = Ui(delegate { return form.ShowRequests; });
+        PostMessage(h, MixerForm.ShowMessage, IntPtr.Zero, IntPtr.Zero);
+        long ms;
+        bool ok = WaitUntil(delegate { return Ui(delegate { return form.ShowRequests; }) == before + 1; }, 1000, out ms);
+        Check("second copy", "the window answers a second copy's show request", ok && ShowMessageValid(), ms + " ms");
+    }
+
+    static bool ShowMessageValid() { return MixerForm.ShowMessage >= 0xC000; }
+
+    static void TestScrolling()
+    {
+        Size before = Ui(delegate { return form.Size; });
+        try
+        {
+            string r = Ui(delegate
+            {
+                form.Width = form.MinimumSize.Width;
+                List<ChannelStrip> s = form.Strips;
+                bool bar = form.ScrollBar.Visible;
+                int h = form.Viewport.ClientSize.Height;
+                bool heights = true;
+                foreach (ChannelStrip c in s) heights &= c.Height == h;
+                form.ScrollBar.Value = form.ScrollBar.Maximum - form.ScrollBar.LargeChange + 1;
+                ChannelStrip last = s[s.Count - 1];
+                bool lastVisible = last.Right <= form.Viewport.ClientSize.Width + 1 && last.Left >= 0;
+                return bar + " " + heights + " " + lastVisible;
+            });
+            Check("scrolling", "a narrow window scrolls sideways, channels fill the height, the last one can be reached", r == "True True True", r);
+            SaveSnapshot("snapshot-narrow.png");
+        }
+        finally
+        {
+            Ui(delegate { form.Size = before; form.ScrollBar.Value = 0; return 0; });
+        }
+    }
+
+    static void TestLatency()
+    {
+        double[] levels = TimeOnUi(300, delegate { form.Mixer.MasterVolume.ToString(); UpdateLevelsLike(); });
+        double[] sessions = TimeOnUi(100, delegate { form.Mixer.PollSessions(); });
+        double[] devices = TimeOnUi(30, delegate { form.Mixer.PollDevices(); });
+        double[] full = TimeOnUi(30, delegate { form.PollNow(); });
+        Info("per call, avg/max ms: levels " + F(levels[0]) + "/" + F(levels[1]) + ", app list " + F(sessions[0]) + "/" + F(sessions[1]) +
+             ", device list " + F(devices[0]) + "/" + F(devices[1]) + ", full refresh " + F(full[0]) + "/" + F(full[1]));
+        Check("latency", "level and meter update (30 times a second) stays under 5 ms", levels[0] < 5 && levels[1] < 16, F(levels[0]) + "/" + F(levels[1]));
+        Check("latency", "app list poll stays under 16 ms", sessions[0] < 16 && sessions[1] < 50, F(sessions[0]) + "/" + F(sessions[1]));
+        Check("latency", "device list poll stays under 30 ms", devices[0] < 30 && devices[1] < 80, F(devices[0]) + "/" + F(devices[1]));
+    }
+
+    // What a tick reads for every channel.
+    static void UpdateLevelsLike()
+    {
+        Mixer m = form.Mixer;
+        float x = m.MasterVolume + m.MasterPeak;
+        bool mu = m.MasterMute;
+        foreach (AppGroup g in m.Groups) { x += g.Volume + g.Peak; mu ^= g.Mute; }
+    }
+
+    static void TestSnapshot()
+    {
+        SaveSnapshot("snapshot.png");
+        Check("snapshot", "the window renders (see snapshot.png)", File.Exists(Path.Combine(outDir, "snapshot.png")), "");
+    }
+
+    static void SaveSnapshot(string name)
+    {
+        string path = Path.Combine(outDir, name);
+        Ui(delegate
+        {
+            // Fake meter levels for the picture only; the next tick puts the real ones back.
+            int i = 0;
+            foreach (ChannelStrip s in form.Strips) s.SetPeak(i++ % 2 == 0 ? 0.3f : 0.05f);
+            form.DeviceStrip.SetPeak(0.5f);
+            using (Bitmap b = new Bitmap(form.Width, form.Height))
+            {
+                form.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
+                b.Save(path, ImageFormat.Png);
+            }
+            return 0;
+        });
+    }
+
+    static void TestLeak()
+    {
+        Ui(delegate { form.Mixer.PollSessions(); return 0; });
+        Collect();
+        long blocks0, kb0;
+        Leak.Measure(out blocks0, out kb0);
+        int sessionsNow = Ui(delegate { int n = 0; foreach (AppGroup g in form.Mixer.Groups) n += g.Sessions.Count; return n; });
+        for (int round = 0; round < 10; round++)
+            Ui(delegate
+            {
+                for (int i = 0; i < 200; i++) form.Mixer.PollSessions();
+                for (int i = 0; i < 30; i++) form.Mixer.PollDevices();
+                return 0;
+            });
+        Collect();
+        long blocks1, kb1;
+        Leak.Measure(out blocks1, out kb1);
+        Info("leak check over 2000 app list polls (" + sessionsNow + " sessions) and 300 device polls: native session blocks " +
+             blocks0 + " -> " + blocks1 + ", private memory " + kb0 + " KB -> " + kb1 + " KB");
+        Check("leak", "no native session objects pile up", blocks1 - blocks0 < 100, (blocks1 - blocks0) + " more blocks");
+        Check("leak", "private memory grows less than 4 MB", kb1 - kb0 < 4096, (kb1 - kb0) + " KB");
+    }
+
+    static void Collect()
+    {
+        Ui(delegate { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); return 0; });
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+    }
+
+    // ---- probes ----
+
+    static int StartProbe(string tag, string name, Guid grouping)
+    {
+        string dir = Path.Combine(outDir, "probes");
+        Directory.CreateDirectory(dir);
+        foreach (string f in new string[] { tag + ".ready", tag + ".stop" })
+            if (File.Exists(Path.Combine(dir, f))) File.Delete(Path.Combine(dir, f));
+        string probe = Path.Combine(binDir, "MixerProbe.exe");
+        string args = string.Format("detach \"{0}\" hold \"{1}\" {2} \"{3}\" {4} 300", probe, dir, tag,
+            name ?? "-", grouping == Guid.Empty ? "-" : grouping.ToString());
+        ProcessStartInfo psi = new ProcessStartInfo(probe, args);
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        using (Process p = Process.Start(psi)) p.WaitForExit();
+        probeTags.Add(tag);
+        string ready = Path.Combine(dir, tag + ".ready");
+        Stopwatch sw = Stopwatch.StartNew();
+        while (!File.Exists(ready))
+        {
+            if (sw.ElapsedMilliseconds > 10000) throw new Exception("probe " + tag + " did not start");
+            Thread.Sleep(10);
+        }
+        int pid = int.Parse(File.ReadAllText(ready), CultureInfo.InvariantCulture);
+        probePids[tag] = pid;
+        return pid;
+    }
+
+    static void StopProbe(string tag)
+    {
+        File.WriteAllText(Path.Combine(outDir, "probes", tag + ".stop"), "");
+    }
+
+    static void StopProbes()
+    {
+        foreach (string tag in probeTags)
+            try { StopProbe(tag); } catch { }
+        foreach (KeyValuePair<string, int> kv in probePids)
+        {
+            try
+            {
+                using (Process p = Process.GetProcessById(kv.Value))
+                {
+                    if (!p.ProcessName.Equals("MixerProbe", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!p.WaitForExit(5000)) { p.Kill(); Line("NOTE probe " + kv.Key + " had to be killed (pid " + kv.Value + ")"); }
+                }
+            }
+            catch (ArgumentException) { }            // already gone
+            catch (InvalidOperationException) { }    // exited while we looked
+        }
+    }
+
+    // ---- helpers ----
+
+    static AppGroup GroupOf(int pid)
+    {
+        foreach (AppGroup g in form.Mixer.Groups)
+            foreach (Session s in g.Sessions)
+                if (s.Pid == pid) return g;
+        return null;
+    }
+
+    static ChannelStrip StripOf(int pid)
+    {
+        if (form.InvokeRequired) return Ui(delegate { return StripOf(pid); });
+        AppGroup g = GroupOf(pid);
+        return g != null ? form.StripFor(g.Key) : null;
+    }
+
+    static T Ui<T>(Func<T> f) { return (T)form.Invoke(f); }
+
+    static double[] TimeOnUi(int n, MethodInvoker body)
+    {
+        return Ui(delegate
+        {
+            double sum = 0, max = 0;
+            Stopwatch sw = new Stopwatch();
+            for (int i = 0; i < n; i++)
+            {
+                sw.Restart();
+                body();
+                double ms = sw.Elapsed.TotalMilliseconds;
+                sum += ms;
+                if (ms > max) max = ms;
+            }
+            return new double[] { sum / n, max };
+        });
+    }
+
+    static bool WaitUntil(Func<bool> cond, int timeoutMs, out long ms)
+    {
+        Stopwatch sw = Stopwatch.StartNew();
+        while (true)
+        {
+            if (cond()) { ms = sw.ElapsedMilliseconds; return true; }
+            if (sw.ElapsedMilliseconds > timeoutMs) { ms = sw.ElapsedMilliseconds; return false; }
+            Thread.Sleep(2);
+        }
+    }
+
+    static bool Near(float a, float b) { return Math.Abs(a - b) < 0.006f; }
+
+    static IntPtr LParam(Point p) { return new IntPtr((p.Y << 16) | (p.X & 0xFFFF)); }
+
+    static string Hash(Bitmap b)
+    {
+        StringBuilder sb = new StringBuilder();
+        for (int y = 0; y < b.Height; y += 3)
+            for (int x = 0; x < b.Width; x += 3)
+                sb.Append(b.GetPixel(x, y).ToArgb().ToString("x8"));
+        return sb.ToString().GetHashCode().ToString("x8");
+    }
+
+    static string F(double v) { return v.ToString("0.0", CultureInfo.InvariantCulture); }
+
+    static void Step(string name, Action test)
+    {
+        try { test(); }
+        catch (Exception ex) { Fail(name, "threw " + ex); }
+    }
+
+    static void Check(string area, string what, bool ok, string detail)
+    {
+        if (!ok) failures++;
+        Line((ok ? "PASS " : "FAIL ") + area + ": " + what + (detail.Length > 0 ? "  [" + detail + "]" : ""));
+    }
+
+    static void Fail(string area, string detail) { Check(area, "error", false, detail); }
+    static void Info(string text) { Line("INFO " + text); }
+
+    static void Line(string text)
+    {
+        lock (report) report.AppendLine(text);
+    }
+}
+
+// Reads and changes audio state with its own COM objects, apart from the mixer under test.
+static class Independent
+{
+    [ThreadStatic] static IMMDeviceEnumerator en;
+
+    static IMMDeviceEnumerator En { get { if (en == null) en = CoreAudio.CreateEnumerator(); return en; } }
+
+    public static string DefaultId() { return CoreAudio.DefaultRenderId(En); }
+
+    public static int DeviceCount()
+    {
+        IMMDevice[] all = CoreAudio.ActiveRenderDevices(En);
+        foreach (IMMDevice d in all) CoreAudio.Release(d);
+        return all.Length;
+    }
+
+    // The device with this id, or the default device for null.
+    static IAudioEndpointVolume Endpoint(string id, out IMMDevice dev)
+    {
+        int hr = id == null ? En.GetDefaultAudioEndpoint(CoreAudio.eRender, CoreAudio.eConsole, out dev) : En.GetDevice(id, out dev);
+        if (hr != 0) throw new Exception("no such device: " + id);
+        return CoreAudio.Activate<IAudioEndpointVolume>(dev);
+    }
+
+    public static void Master(out float level, out bool mute) { Master(null, out level, out mute); }
+
+    public static void Master(string id, out float level, out bool mute)
+    {
+        IMMDevice dev;
+        IAudioEndpointVolume ev = Endpoint(id, out dev);
+        try
+        {
+            ev.GetMasterVolumeLevelScalar(out level);
+            ev.GetMute(out mute);
+        }
+        finally { CoreAudio.Release(ev); CoreAudio.Release(dev); }
+    }
+
+    public static void Range(string id, out float minDb, out float maxDb)
+    {
+        IMMDevice dev;
+        IAudioEndpointVolume ev = Endpoint(id, out dev);
+        try
+        {
+            float step;
+            if (ev.GetVolumeRange(out minDb, out maxDb, out step) != 0) minDb = maxDb = 0;
+        }
+        finally { CoreAudio.Release(ev); CoreAudio.Release(dev); }
+    }
+
+    public static void SetMaster(string id, float level, bool mute)
+    {
+        IMMDevice dev;
+        IAudioEndpointVolume ev = Endpoint(id, out dev);
+        Guid ctx = Guid.Empty;
+        try
+        {
+            ev.SetMasterVolumeLevelScalar(level, ref ctx);
+            ev.SetMute(mute, ref ctx);
+        }
+        finally { CoreAudio.Release(ev); CoreAudio.Release(dev); }
+    }
+
+    // Every live session on every output device except the test probes: instance id -> "exe level mute".
+    public static Dictionary<string, string> AllSessions()
+    {
+        Dictionary<string, string> result = new Dictionary<string, string>();
+        foreach (IMMDevice dev in CoreAudio.ActiveRenderDevices(En))
+        {
+            IAudioSessionManager2 mgr = CoreAudio.Activate<IAudioSessionManager2>(dev);
+            IAudioSessionEnumerator se;
+            if (mgr != null && mgr.GetSessionEnumerator(out se) == 0)
+            {
+                int n;
+                se.GetCount(out n);
+                for (int i = 0; i < n; i++)
+                {
+                    object o;
+                    if (se.GetSession(i, out o) != 0) continue;
+                    IAudioSessionControl2 c = (IAudioSessionControl2)o;
+                    int pid, state;
+                    string id;
+                    float v;
+                    bool m;
+                    c.GetProcessId(out pid);
+                    c.GetState(out state);
+                    c.GetSessionInstanceIdentifier(out id);
+                    ((ISimpleAudioVolume)c).GetMasterVolume(out v);
+                    ((ISimpleAudioVolume)c).GetMute(out m);
+                    string exe = pid == 0 ? "System Sounds" : "?";
+                    if (pid != 0)
+                        try { using (Process p = Process.GetProcessById(pid)) exe = p.ProcessName; } catch { }
+                    if (state != CoreAudio.AudioSessionStateExpired && exe != "MixerProbe" && id != null)
+                        result[id] = exe + " " + v.ToString("0.000", CultureInfo.InvariantCulture) + (m ? " muted" : "");
+                    CoreAudio.Release(o);
+                }
+                CoreAudio.Release(se);
+            }
+            CoreAudio.Release(mgr);
+            CoreAudio.Release(dev);
+        }
+        return result;
+    }
+
+    // Runs f on the live sessions of pid on the default device.
+    static T With<T>(int pid, Func<IAudioSessionControl2, T> f, T none)
+    {
+        IMMDevice dev;
+        if (En.GetDefaultAudioEndpoint(CoreAudio.eRender, CoreAudio.eConsole, out dev) != 0) return none;
+        IAudioSessionManager2 mgr = CoreAudio.Activate<IAudioSessionManager2>(dev);
+        IAudioSessionEnumerator se;
+        T result = none;
+        bool found = false;
+        if (mgr.GetSessionEnumerator(out se) == 0)
+        {
+            int n;
+            se.GetCount(out n);
+            for (int i = 0; i < n; i++)
+            {
+                object o;
+                if (se.GetSession(i, out o) != 0) continue;
+                IAudioSessionControl2 c = (IAudioSessionControl2)o;
+                int p, state;
+                c.GetProcessId(out p);
+                c.GetState(out state);
+                if (!found && p == pid && state != CoreAudio.AudioSessionStateExpired) { result = f(c); found = true; }
+                CoreAudio.Release(o);
+            }
+            CoreAudio.Release(se);
+        }
+        CoreAudio.Release(mgr);
+        CoreAudio.Release(dev);
+        return result;
+    }
+
+    public static float Volume(int pid)
+    {
+        return With(pid, delegate(IAudioSessionControl2 c) { float v; ((ISimpleAudioVolume)c).GetMasterVolume(out v); return v; }, -1f);
+    }
+
+    public static bool Mute(int pid)
+    {
+        return With(pid, delegate(IAudioSessionControl2 c) { bool m; ((ISimpleAudioVolume)c).GetMute(out m); return m; }, false);
+    }
+
+    public static void SetVolume(int pid, float v)
+    {
+        With(pid, delegate(IAudioSessionControl2 c) { Guid g = Guid.Empty; ((ISimpleAudioVolume)c).SetMasterVolume(v, ref g); return 0; }, 0);
+    }
+
+    public static void SetMute(int pid, bool m)
+    {
+        With(pid, delegate(IAudioSessionControl2 c) { Guid g = Guid.Empty; ((ISimpleAudioVolume)c).SetMute(m, ref g); return 0; }, 0);
+    }
+
+    public static void SetName(int pid, string name)
+    {
+        With(pid, delegate(IAudioSessionControl2 c) { Guid g = Guid.Empty; c.SetDisplayName(name, ref g); return 0; }, 0);
+    }
+}
+
+// Counts the native objects audioses.dll creates for every session object handed to this process
+// ("AudioClientRpc" in UTF-16 in private read-write memory), and private memory.
+static class Leak
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct MBI { public IntPtr BaseAddress, AllocationBase; public uint AllocationProtect; public uint pad1; public IntPtr RegionSize; public uint State, Protect, Type, pad2; }
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern IntPtr VirtualQueryEx(IntPtr h, IntPtr addr, out MBI mbi, IntPtr len);
+    [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr h, IntPtr addr, byte[] buf, IntPtr size, out IntPtr read);
+
+    const uint MEM_COMMIT = 0x1000, MEM_PRIVATE = 0x20000, PAGE_READWRITE = 0x04, PAGE_GUARD = 0x100;
+
+    public static void Measure(out long blocks, out long privateKb)
+    {
+        IntPtr h = GetCurrentProcess();
+        byte[] pat = Encoding.Unicode.GetBytes("AudioClientRpc");
+        byte[] buf = new byte[1 << 20];
+        long addr = 0;
+        blocks = 0;
+        MBI m;
+        while (VirtualQueryEx(h, new IntPtr(addr), out m, new IntPtr(Marshal.SizeOf(typeof(MBI)))) != IntPtr.Zero)
+        {
+            long size = m.RegionSize.ToInt64();
+            if (m.State == MEM_COMMIT && m.Type == MEM_PRIVATE && (m.Protect & PAGE_GUARD) == 0 && (m.Protect & PAGE_READWRITE) != 0)
+            {
+                for (long off = 0; off < size; off += buf.Length)
+                {
+                    int len = (int)Math.Min(size - off, buf.Length);
+                    IntPtr got;
+                    if (!ReadProcessMemory(h, new IntPtr(m.BaseAddress.ToInt64() + off), buf, new IntPtr(len), out got)) continue;
+                    for (int i = 0; i + pat.Length <= len; i += 2)
+                    {
+                        if (buf[i] != pat[0]) continue;
+                        int k = 1;
+                        while (k < pat.Length && buf[i + k] == pat[k]) k++;
+                        if (k == pat.Length) blocks++;
+                    }
+                }
+            }
+            addr = m.BaseAddress.ToInt64() + size;
+            if (addr <= 0) break;
+        }
+        // The search pattern itself lives in this process's memory too; that copy is the same in both samples.
+        using (Process p = Process.GetCurrentProcess()) privateKb = p.PrivateMemorySize64 >> 10;
+    }
+}

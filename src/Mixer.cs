@@ -1,0 +1,536 @@
+// The mixer's view of the audio system: output devices, the device being shown, and its app
+// sessions grouped the way the Windows mixer groups them.
+//
+// Everything is polled, never pushed by events: each poll rebuilds the picture from what Windows
+// reports right now, so a missed notification can never leave a stale or missing slider behind.
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+namespace BetterMixer
+{
+    public sealed class DeviceInfo
+    {
+        public string Id = "", Name = "", Description = "", IconPath = "";
+
+        public override string ToString() { return Name; }
+    }
+
+    // One audio session: an app's stream group on one device.
+    public sealed class Session : IDisposable
+    {
+        public readonly string InstanceId;
+        public readonly long Order;         // when this mixer first saw it; keeps slider order stable
+        public readonly int Pid;
+        public readonly bool IsSystem;      // the "System Sounds" session
+        public readonly ProcInfo Proc;      // null for System Sounds
+        public Guid Grouping;
+        public string DisplayName = "";     // resolved; "" when the app set none
+        public string IconPath = "";        // as the app set it; "" when none
+        public bool Gone;
+
+        IAudioSessionControl2 control;
+        ISimpleAudioVolume volume;
+        IAudioMeterInformation meter;
+
+        public Session(string instanceId, long order, int pid, bool isSystem, ProcInfo proc)
+        {
+            InstanceId = instanceId;
+            Order = order;
+            Pid = pid;
+            IsSystem = isSystem;
+            Proc = proc;
+        }
+
+        // Takes the session's COM object from the latest enumeration.
+        public void Attach(IAudioSessionControl2 c)
+        {
+            if (ReferenceEquals(c, control))
+            {
+                // The same object listed twice: drop the extra reference only.
+                try { Marshal.ReleaseComObject(c); } catch { }
+                return;
+            }
+            Detach();
+            control = c;
+            volume = c as ISimpleAudioVolume;
+            meter = c as IAudioMeterInformation;
+        }
+
+        // Releases the COM object completely, down to its last reference (see Mixer.PollSessions).
+        public void Detach()
+        {
+            object c = control;
+            control = null;
+            volume = null;
+            meter = null;
+            FinalRelease(c);
+        }
+
+        internal static void FinalRelease(object o)
+        {
+            if (o == null || !Marshal.IsComObject(o)) return;
+            try { Marshal.FinalReleaseComObject(o); } catch { }
+        }
+
+        // Re-reads state, grouping, name and icon. Sets Gone when the session has ended.
+        public void Refresh()
+        {
+            if (Gone) return;
+            if (control == null) { Gone = true; return; }
+            try
+            {
+                int state;
+                if (control.GetState(out state) != 0 || state == CoreAudio.AudioSessionStateExpired) { Gone = true; return; }
+                if (Proc != null && !Proc.Alive) { Gone = true; return; }
+                Guid g;
+                if (control.GetGroupingParam(out g) == 0) Grouping = g;
+                string s;
+                DisplayName = control.GetDisplayName(out s) == 0 ? Names.Resolve(s) : "";
+                IconPath = control.GetIconPath(out s) == 0 && s != null ? s.Trim() : "";
+            }
+            catch (InvalidComObjectException) { Gone = true; }
+            catch (COMException) { Gone = true; }
+        }
+
+        public float Volume
+        {
+            get
+            {
+                float v;
+                try { return !Gone && volume != null && volume.GetMasterVolume(out v) == 0 ? v : 0f; }
+                catch (Exception) { return 0f; }
+            }
+        }
+
+        public bool Mute
+        {
+            get
+            {
+                bool m;
+                try { return !Gone && volume != null && volume.GetMute(out m) == 0 && m; }
+                catch (Exception) { return false; }
+            }
+        }
+
+        public float Peak
+        {
+            get
+            {
+                float p;
+                try { return !Gone && meter != null && meter.GetPeakValue(out p) == 0 ? p : 0f; }
+                catch (Exception) { return 0f; }
+            }
+        }
+
+        public void SetVolume(float level)
+        {
+            Guid ctx = Mixer.EventContext;
+            try { if (!Gone && volume != null) volume.SetMasterVolume(Clamp(level), ref ctx); }
+            catch (Exception) { }
+        }
+
+        public void SetMute(bool mute)
+        {
+            Guid ctx = Mixer.EventContext;
+            try { if (!Gone && volume != null) volume.SetMute(mute, ref ctx); }
+            catch (Exception) { }
+        }
+
+        internal static float Clamp(float v) { return v < 0f ? 0f : v > 1f ? 1f : v; }
+
+        public void Dispose()
+        {
+            Gone = true;
+            Detach();
+        }
+    }
+
+    // One slider: every session that shares a grouping GUID, as in the Windows mixer.
+    // Its level and mute are those of its oldest session; changes go to all of them.
+    public sealed class AppGroup
+    {
+        public readonly string Key;
+        public readonly List<Session> Sessions = new List<Session>();
+        public string Name = "";
+        public string Detail = "";       // tooltip text
+        public string IconSource = "";   // for IconCache
+        public bool IsSystem;
+
+        public AppGroup(string key) { Key = key; }
+
+        public float Volume { get { return Sessions.Count > 0 ? Sessions[0].Volume : 0f; } }
+        public bool Mute { get { return Sessions.Count > 0 && Sessions[0].Mute; } }
+
+        public float Peak
+        {
+            get
+            {
+                float max = 0f;
+                foreach (Session s in Sessions) { float p = s.Peak; if (p > max) max = p; }
+                return max;
+            }
+        }
+
+        public void SetVolume(float level) { foreach (Session s in Sessions) s.SetVolume(level); }
+        public void SetMute(bool mute) { foreach (Session s in Sessions) s.SetMute(mute); }
+    }
+
+    public sealed class Mixer : IDisposable
+    {
+        // Passed with every change this mixer makes, so apps can tell it apart from their own.
+        public static readonly Guid EventContext = new Guid("3f1b7c52-0d4e-4c8a-9a51-6b2e8f0c7d19");
+
+        public const string SystemKey = "system-sounds";
+
+        readonly IMMDeviceEnumerator enumerator;
+        readonly ProcCache procs = new ProcCache();
+        readonly Dictionary<string, Session> sessions = new Dictionary<string, Session>();
+        readonly HashSet<string> ignored = new HashSet<string>();   // sessions of exited processes
+        readonly Dictionary<string, long> firstSeen = new Dictionary<string, long>();   // kept across device switches
+        long nextOrder;
+
+        IMMDevice device;
+        IAudioEndpointVolume endpointVolume;
+        IAudioMeterInformation endpointMeter;
+        IAudioSessionManager2 sessionManager;
+
+        public List<DeviceInfo> Devices = new List<DeviceInfo>();
+        public DeviceInfo Device;            // the device shown; null when there is none
+        public string DefaultId = "";
+        public bool FollowDefault = true;    // false once the user picks a device other than the default
+        public bool MasterLocked;            // the device's level cannot be changed from Windows
+        public List<AppGroup> Groups = new List<AppGroup>();
+
+        public Mixer()
+        {
+            enumerator = CoreAudio.CreateEnumerator();
+        }
+
+        // Re-reads the device list and the default device; opens a different device when the
+        // shown one is gone or the default changed while following it. Returns true when
+        // anything the window shows about devices changed.
+        public bool PollDevices()
+        {
+            List<DeviceInfo> list = new List<DeviceInfo>();
+            foreach (IMMDevice d in CoreAudio.ActiveRenderDevices(enumerator))
+            {
+                try
+                {
+                    DeviceInfo info = new DeviceInfo();
+                    info.Id = CoreAudio.DeviceId(d);
+                    info.Description = CoreAudio.StringProp(d, CoreAudio.DeviceDescKey);
+                    info.Name = CoreAudio.StringProp(d, CoreAudio.FriendlyNameKey);
+                    if (info.Name.Length == 0) info.Name = info.Description.Length > 0 ? info.Description : "Unnamed device";
+                    if (info.Description.Length == 0) info.Description = info.Name;
+                    info.IconPath = CoreAudio.StringProp(d, CoreAudio.IconPathKey);
+                    if (info.Id.Length > 0) list.Add(info);
+                }
+                finally { CoreAudio.Release(d); }
+            }
+            list.Sort(delegate(DeviceInfo a, DeviceInfo b) { return string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase); });
+
+            string def = CoreAudio.DefaultRenderId(enumerator);
+            bool changed = def != DefaultId || !SameDevices(list, Devices);
+            DefaultId = def;
+            Devices = list;
+
+            string want;
+            if (!FollowDefault && Device != null && Find(Device.Id) != null) want = Device.Id;
+            else
+            {
+                FollowDefault = true;   // also when the picked device is gone
+                want = Find(def) != null ? def : (list.Count > 0 ? list[0].Id : "");
+            }
+
+            bool reopen = want.Length > 0 ? Device == null || want != Device.Id || endpointVolume == null : Device != null;
+            if (reopen)
+            {
+                Open(want);
+                changed = true;
+            }
+            else if (Device != null)
+            {
+                Device = Find(want);   // its names may have changed
+            }
+            return changed;
+        }
+
+        // The user picked a device in the list.
+        public void Select(string id)
+        {
+            if (Find(id) == null) return;
+            FollowDefault = id == DefaultId;
+            if (Device == null || Device.Id != id) Open(id);
+        }
+
+        public DeviceInfo Find(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            foreach (DeviceInfo d in Devices) if (d.Id == id) return d;
+            return null;
+        }
+
+        static bool SameDevices(List<DeviceInfo> a, List<DeviceInfo> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (a[i].Id != b[i].Id || a[i].Name != b[i].Name || a[i].Description != b[i].Description || a[i].IconPath != b[i].IconPath)
+                    return false;
+            return true;
+        }
+
+        void Open(string id)
+        {
+            CloseDevice();
+            Device = Find(id);
+            if (Device == null) return;
+            IMMDevice d;
+            if (enumerator.GetDevice(id, out d) != 0 || d == null) { Device = null; return; }
+            device = d;
+            endpointVolume = CoreAudio.Activate<IAudioEndpointVolume>(d);
+            endpointMeter = CoreAudio.Activate<IAudioMeterInformation>(d);
+            sessionManager = CoreAudio.Activate<IAudioSessionManager2>(d);
+            if (endpointVolume == null) { CloseDevice(); Device = null; return; }
+            // Some devices (headsets with their own volume dial) report a 0 dB to 0 dB range:
+            // Windows keeps their level at 100% whatever is set.
+            float minDb, maxDb, stepDb;
+            MasterLocked = endpointVolume.GetVolumeRange(out minDb, out maxDb, out stepDb) == 0 && maxDb - minDb < 0.01f;
+            PollSessions();
+        }
+
+        void CloseDevice()
+        {
+            foreach (Session s in sessions.Values) s.Dispose();
+            sessions.Clear();
+            ignored.Clear();
+            Groups = new List<AppGroup>();
+            CoreAudio.Release(sessionManager);
+            CoreAudio.Release(endpointMeter);
+            CoreAudio.Release(endpointVolume);
+            CoreAudio.Release(device);
+            sessionManager = null;
+            endpointMeter = null;
+            endpointVolume = null;
+            device = null;
+            MasterLocked = false;
+        }
+
+        // Re-reads the device's sessions and rebuilds Groups. Returns true when the set or order
+        // of sliders changed (names, icons and levels are re-read by the window anyway).
+        //
+        // Every session's COM object is released completely before enumerating again. Enumeration
+        // hands back the same object for a session each time, and audioses.dll keeps a native block
+        // (about 850 bytes) for every hand-out until that object's last reference goes. Keeping the
+        // objects from one poll to the next would leak that much per session per poll.
+        public bool PollSessions()
+        {
+            string before = Signature();
+            foreach (Session s in sessions.Values) s.Detach();
+            HashSet<string> seen = new HashSet<string>();
+            if (sessionManager != null)
+            {
+                IAudioSessionEnumerator se;
+                if (sessionManager.GetSessionEnumerator(out se) == 0 && se != null)
+                {
+                    try
+                    {
+                        int n;
+                        if (se.GetCount(out n) != 0) n = 0;
+                        for (int i = 0; i < n; i++)
+                        {
+                            object o;
+                            if (se.GetSession(i, out o) != 0 || o == null) continue;
+                            if (!Adopt(o, seen)) Session.FinalRelease(o);
+                        }
+                    }
+                    finally { CoreAudio.Release(se); }
+                }
+            }
+
+            List<string> drop = new List<string>();
+            foreach (KeyValuePair<string, Session> kv in sessions)
+            {
+                if (!seen.Contains(kv.Key)) { drop.Add(kv.Key); continue; }
+                kv.Value.Refresh();
+                if (kv.Value.Gone) { drop.Add(kv.Key); ignored.Add(kv.Key); }
+            }
+            foreach (string id in drop)
+            {
+                sessions[id].Dispose();
+                sessions.Remove(id);
+            }
+            ignored.IntersectWith(seen);
+
+            HashSet<int> pids = new HashSet<int>();
+            foreach (Session s in sessions.Values) pids.Add(s.Pid);
+            procs.Prune(pids);
+
+            Groups = BuildGroups();
+            return Signature() != before;
+        }
+
+        // Gives a freshly enumerated session object to its Session, creating one for a new session.
+        // Returns false when the caller should release the object: the session is ignored or not usable.
+        bool Adopt(object o, HashSet<string> seen)
+        {
+            IAudioSessionControl2 c = o as IAudioSessionControl2;
+            if (c == null) return false;
+            string id;
+            if (c.GetSessionInstanceIdentifier(out id) != 0 || string.IsNullOrEmpty(id)) return false;
+            seen.Add(id);
+            Session known;
+            if (sessions.TryGetValue(id, out known))
+            {
+                known.Attach(c);
+                return true;
+            }
+            if (ignored.Contains(id)) return false;
+            int state, pid;
+            if (c.GetState(out state) != 0 || state == CoreAudio.AudioSessionStateExpired) return false;
+            if (c.GetProcessId(out pid) != 0) pid = 0;
+            bool isSystem = c.IsSystemSoundsSession() == 0;
+            ProcInfo proc = isSystem ? null : procs.Get(pid);
+            if (proc != null && !proc.Alive) { ignored.Add(id); return false; }
+            long order;
+            if (!firstSeen.TryGetValue(id, out order))
+            {
+                if (firstSeen.Count >= 4096) firstSeen.Clear();   // bound it; only the order of old sliders is lost
+                order = nextOrder++;
+                firstSeen[id] = order;
+            }
+            Session s = new Session(id, order, pid, isSystem, proc);
+            s.Attach(c);
+            sessions[id] = s;
+            return true;
+        }
+
+        List<AppGroup> BuildGroups()
+        {
+            List<Session> ordered = new List<Session>(sessions.Values);
+            ordered.Sort(delegate(Session a, Session b) { return a.Order.CompareTo(b.Order); });
+
+            Dictionary<string, AppGroup> byKey = new Dictionary<string, AppGroup>();
+            List<AppGroup> result = new List<AppGroup>();
+            foreach (Session s in ordered)
+            {
+                if (s.Gone) continue;
+                string key = s.IsSystem ? SystemKey : s.Grouping != Guid.Empty ? s.Grouping.ToString() : s.InstanceId;
+                AppGroup g;
+                if (!byKey.TryGetValue(key, out g))
+                {
+                    g = new AppGroup(key);
+                    g.IsSystem = s.IsSystem;
+                    byKey[key] = g;
+                    result.Add(g);
+                }
+                g.Sessions.Add(s);
+            }
+
+            // System Sounds first, then the apps in the order they first appeared.
+            result.Sort(delegate(AppGroup a, AppGroup b)
+            {
+                if (a.IsSystem != b.IsSystem) return a.IsSystem ? -1 : 1;
+                return a.Sessions[0].Order.CompareTo(b.Sessions[0].Order);
+            });
+
+            Dictionary<string, int> nameCount = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
+            foreach (AppGroup g in result)
+            {
+                Describe(g);
+                int n;
+                nameCount.TryGetValue(g.Name, out n);
+                nameCount[g.Name] = n + 1;
+                if (n > 0) g.Name = g.Name + " (" + (n + 1) + ")";   // two mpv windows: "mpv", "mpv (2)"
+            }
+            return result;
+        }
+
+        // Name: the first display name an app set, else its exe's description.
+        // Icon: the first icon path an app set, else its exe's icon.
+        static void Describe(AppGroup g)
+        {
+            string name = "", icon = "", exe = "";
+            List<string> lines = new List<string>();
+            foreach (Session s in g.Sessions)
+            {
+                if (name.Length == 0 && s.DisplayName.Length > 0) name = s.DisplayName;
+                if (icon.Length == 0 && s.IconPath.Length > 0) icon = s.IconPath;
+                if (s.Proc != null && exe.Length == 0 && s.Proc.ExePath.Length > 0) exe = s.Proc.ExePath;
+                string line = s.IsSystem ? "Windows system sounds"
+                    : (s.Proc != null && s.Proc.ExePath.Length > 0 ? s.Proc.ExePath : "PID " + s.Pid) + "  (PID " + s.Pid + ")";
+                if (!lines.Contains(line)) lines.Add(line);
+            }
+            if (name.Length == 0)
+            {
+                Session first = g.Sessions[0];
+                name = g.IsSystem ? "System Sounds" : first.Proc != null ? first.Proc.Description : "Process " + first.Pid;
+            }
+            g.Name = name;
+            g.IconSource = icon.Length > 0 ? icon : "exe:" + exe;
+            if (g.IsSystem && icon.Length == 0) g.IconSource = @"%SystemRoot%\System32\AudioSrv.Dll,-203";
+            g.Detail = name + "\n" + string.Join("\n", lines.ToArray());
+        }
+
+        string Signature()
+        {
+            List<string> keys = new List<string>();
+            foreach (AppGroup g in Groups) keys.Add(g.Key);
+            return string.Join("|", keys.ToArray());
+        }
+
+        // The shown device's own level, mute and meter.
+        public float MasterVolume
+        {
+            get
+            {
+                float v;
+                try { return endpointVolume != null && endpointVolume.GetMasterVolumeLevelScalar(out v) == 0 ? v : 0f; }
+                catch (Exception) { return 0f; }
+            }
+        }
+
+        public bool MasterMute
+        {
+            get
+            {
+                bool m;
+                try { return endpointVolume != null && endpointVolume.GetMute(out m) == 0 && m; }
+                catch (Exception) { return false; }
+            }
+        }
+
+        public float MasterPeak
+        {
+            get
+            {
+                float p;
+                try { return endpointMeter != null && endpointMeter.GetPeakValue(out p) == 0 ? p : 0f; }
+                catch (Exception) { return 0f; }
+            }
+        }
+
+        public bool HasDevice { get { return endpointVolume != null; } }
+
+        public void SetMasterVolume(float level)
+        {
+            Guid ctx = EventContext;
+            try { if (endpointVolume != null) endpointVolume.SetMasterVolumeLevelScalar(Session.Clamp(level), ref ctx); }
+            catch (Exception) { }
+        }
+
+        public void SetMasterMute(bool mute)
+        {
+            Guid ctx = EventContext;
+            try { if (endpointVolume != null) endpointVolume.SetMute(mute, ref ctx); }
+            catch (Exception) { }
+        }
+
+        public void Dispose()
+        {
+            CloseDevice();
+            procs.Dispose();
+            CoreAudio.Release(enumerator);
+        }
+    }
+}
