@@ -1500,8 +1500,9 @@ namespace BetterMixer
             else if (end > b.Value + view) ScrollBy(end - (b.Value + view));
         }
 
-        // The wheel always acts on what is under the pointer: a channel's level, or (with Shift,
-        // or over empty space in the app row) the sideways scroll.
+        // The wheel acts on what is under the pointer: a channel's level, or (with Shift, over empty
+        // space in the app row, or, while the row scrolls, over a channel away from its slider and
+        // meter) the row's scroll.
         public bool PreFilterMessage(ref Message m)
         {
             if (m.Msg != WM_MOUSEWHEEL && m.Msg != WM_MOUSEHWHEEL) return false;
@@ -1515,8 +1516,9 @@ namespace BetterMixer
             ChannelStrip strip = c as ChannelStrip;
             bool inApps = c == viewport || c == hbar || c == vbar || c == appsCol || c == appsHeader || (strip != null && strip != deviceStrip);
             bool shift = (Control.ModifierKeys & Keys.Shift) != 0;
+            bool offSlider = strip != null && ActiveBar.Visible && !strip.WheelSetsLevel(strip.PointToClient(pt));
 
-            if (m.Msg == WM_MOUSEHWHEEL || (inApps && (shift || strip == null)))
+            if (m.Msg == WM_MOUSEHWHEEL || (inApps && (shift || strip == null || offSlider)))
             {
                 if (!inApps || (rowsLook && m.Msg == WM_MOUSEHWHEEL)) return false;
                 // Wheel up scrolls left (columns) or up (rows); tilting right scrolls right.

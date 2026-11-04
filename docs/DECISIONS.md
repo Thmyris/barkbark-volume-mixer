@@ -238,7 +238,10 @@ you disagree.
 
 14. **Input.** Clicking the slider jumps to that level. The wheel moves the channel under the
     pointer by 2 per notch, and touchpad half-notches add up. Shift+wheel, or the wheel over empty
-    space, scrolls the channels. Keyboard: the arrows along a slider 1 (Up/Down in columns,
+    space, scrolls the channels. While the channels scroll (more apps than fit; at your request,
+    2026-11-04) the wheel sets a level only on the slider itself (its track, thumb and meter);
+    over the rest of a channel (icon and name, on the left in rows and on top in columns; the
+    number; the mute button) it scrolls, since a full row has no empty space left. Keyboard: the arrows along a slider 1 (Up/Down in columns,
     Right/Left in rows), PageUp/PageDown 10, Home/End, M or Space to mute, the other two arrows to
     move between channels, Esc to close.
 

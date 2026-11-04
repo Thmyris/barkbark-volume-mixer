@@ -319,6 +319,17 @@ namespace BetterMixer
             return along >= lo && along <= hi && Math.Abs(across - TrackAcross) <= half + Px(8);
         }
 
+        // Where the wheel sets the level while the app row scrolls (elsewhere it scrolls the row):
+        // the track with its thumb and the meter beside it, narrower than the slider's click area.
+        public bool WheelSetsLevel(Point p)
+        {
+            int lo = Math.Min(TrackStart, TrackEnd) - ThumbSize / 2, hi = Math.Max(TrackStart, TrackEnd) + ThumbSize / 2;
+            int along = rows ? p.X : p.Y, across = rows ? p.Y : p.X;
+            Rectangle m = MeterRect();
+            int near = TrackAcross - Px(12), far = (rows ? m.Bottom : m.Right) + Px(4);
+            return along >= lo && along <= hi && across >= near && across <= far;
+        }
+
         // ---- painting ----
 
         protected override void OnPaint(PaintEventArgs e)

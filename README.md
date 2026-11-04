@@ -29,7 +29,8 @@ without the stale sliders, the missing apps and the sliders that move when you t
 - Follows the Windows dark/light app mode and accent color.
 
 Mouse: click or drag a slider; the wheel moves the channel under the pointer by 2; Shift+wheel, or
-the wheel over empty space, scrolls the channels.
+the wheel over empty space, scrolls the channels. When there are more apps than fit, the wheel
+over an app's name, number or mute button scrolls too; only on its slider does it set the level.
 Right-click an app's channel to rename it (kept across restarts and app updates), go back to its
 original name, or hide it. While anything is hidden, an eye button at the top right shows the hidden
 apps and devices, dimmed, with "Show" in their menus.

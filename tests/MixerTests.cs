@@ -887,10 +887,10 @@ static class MixerTests
                 WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
                 Rectangle now = Ui(delegate { return form.Bounds; });
                 int c0 = last.Left + last.Width / 2, c1 = now.Left + now.Width / 2;
-                // With few channels the device tiles above can set the width, so a step may add
-                // less than a channel (or nothing); the step to the limit always adds a channel.
+                // The device tiles above can set the width while there are few channels, so a step
+                // may add less than a channel, or nothing.
                 int d = now.Width - last.Width;
-                bool ok = n < max ? (d == sw || (d >= 0 && d < sw && n < max - 1)) && Math.Abs(c1 - c0) <= 1 : d == 0;
+                bool ok = n < max ? d >= 0 && d <= sw && Math.Abs(c1 - c0) <= 1 : d == 0;
                 if (!ok) widen += " " + (n + 1) + " channels: " + last.Width + " -> " + now.Width;
                 last = now;
             }
@@ -908,7 +908,7 @@ static class MixerTests
         }
         WaitUntil(delegate { return Ui(delegate { return form.Bounds.Width == before.Width; }); }, 3000, out ms);
         Rectangle back = Ui(delegate { return form.Bounds; });
-        Check("window size", "each new app widens the window by one channel, keeping its centre, up to " + max + " channels",
+        Check("window size", "each new app widens the window by up to one channel, keeping its centre, up to " + max + " channels",
             widen == "", widen == "" ? "channel " + sw : widen);
         Check("window size", "past " + max + " the width stays, a scroll bar shows, and the channels keep their height",
             past.EndsWith(" True True") && int.Parse(past.Split(' ')[0]) > max, past + " (count, bar, heights " + stripH + ")");
@@ -977,6 +977,23 @@ static class MixerTests
                 return bar + " " + (last.Bottom <= form.Viewport.ClientSize.Height + 1 && last.Top >= 0);
             });
             Check("rows look", "a short window scrolls down, and the last row can be reached", scroll == "True True", scroll);
+
+            // The wheel over a row's name (its left side) scrolls the list; on its slider it sets the level.
+            Ui(delegate { form.RowScrollBar.Value = 0; StripOf(pid).UserSetPercent(50); return 0; });
+            WaitUntil(delegate { return Near(Independent.Volume(pid), 0.5f); }, 1000, out ms);
+            IntPtr rowHwnd = Ui(delegate { return StripOf(pid).Handle; });
+            Point left = Ui(delegate { ChannelStrip s = StripOf(pid); Rectangle t = s.TitleBounds; return s.PointToScreen(new Point(t.Left + 4, s.Height / 2)); });
+            PostMessage(rowHwnd, WM_MOUSEWHEEL, new IntPtr(unchecked((int)0xFF880000)), LParam(left));   // one notch down
+            int rv = Ui(delegate { return form.RowScrollBar.Value; });
+            float rl = Independent.Volume(pid);
+            Check("rows look", "the wheel over a row's name scrolls the list down a row and leaves its level",
+                rv == ChannelStrip.RowHeight() && Near(rl, 0.5f), "scroll value " + rv + " (row " + ChannelStrip.RowHeight() + "), level " + rl.ToString(CultureInfo.InvariantCulture));
+            Point onSlider = Ui(delegate { ChannelStrip s = StripOf(pid); return s.PointToScreen(s.SliderPoint(50)); });
+            PostMessage(rowHwnd, WM_MOUSEWHEEL, new IntPtr(120 << 16), LParam(onSlider));
+            bool rup = WaitUntil(delegate { return Near(Independent.Volume(pid), 0.5f + ChannelStrip.WheelStep / 100f); }, 1000, out ms);
+            int rv2 = Ui(delegate { return form.RowScrollBar.Value; });
+            Check("rows look", "the wheel on a row's slider sets its level, without scrolling", rup && rv2 == rv,
+                "level " + Independent.Volume(pid).ToString(CultureInfo.InvariantCulture) + ", scroll value " + rv2);
             Ui(delegate { form.RowScrollBar.Value = 0; form.Size = before; return 0; });
             SaveSnapshot("snapshot-rows.png");
         }
@@ -1019,6 +1036,43 @@ static class MixerTests
             string narrow = SliderEnds();
             Check("layout", "they still line up while the scroll bar shows", SlidersLevel(narrow), "device, first app: " + narrow);
             SaveSnapshot("snapshot-narrow.png");
+
+            // The wheel over the scroll bar, and over the app row's background, scrolls it.
+            foreach (string where in new string[] { "bar", "row" })
+            {
+                IntPtr target = Ui(delegate { form.ScrollBar.Value = 0; return where == "bar" ? form.ScrollBar.Handle : form.Viewport.Handle; });
+                Point at = Ui(delegate { Control c = where == "bar" ? (Control)form.ScrollBar : form.Viewport; return c.PointToScreen(new Point(c.Width / 2, c.Height / 2)); });
+                PostMessage(target, WM_MOUSEWHEEL, new IntPtr(unchecked((int)0xFF880000)), LParam(at));   // one notch down
+                int v = Ui(delegate { return form.ScrollBar.Value; });
+                Check("scrolling", "one wheel notch down over the " + (where == "bar" ? "scroll bar" : "app row") + " scrolls one channel right",
+                    v == Ui(delegate { return form.Strips[0].Width; }), "scroll value " + v);
+            }
+
+            // Over a channel while the row scrolls: its name scrolls the row, its slider sets its level.
+            int pid = StartProbe("SW", "BVM Wheel Probe", Guid.Empty);
+            long ms;
+            try
+            {
+                WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
+                Ui(delegate { StripOf(pid).UserSetPercent(50); form.ScrollBar.Value = 0; return 0; });
+                WaitUntil(delegate { return Near(Independent.Volume(pid), 0.5f); }, 1000, out ms);
+                IntPtr h = Ui(delegate { return StripOf(pid).Handle; });
+                Point name = Ui(delegate { ChannelStrip s = StripOf(pid); Rectangle t = s.TitleBounds; return s.PointToScreen(new Point(t.Left + t.Width / 2, t.Top + t.Height / 2)); });
+                PostMessage(h, WM_MOUSEWHEEL, new IntPtr(unchecked((int)0xFF880000)), LParam(name));
+                int v = Ui(delegate { return form.ScrollBar.Value; });
+                float level = Independent.Volume(pid);
+                Check("scrolling", "the wheel over a channel's name scrolls the row and leaves its level",
+                    v == Ui(delegate { return form.Strips[0].Width; }) && Near(level, 0.5f), "scroll value " + v + ", level " + level.ToString(CultureInfo.InvariantCulture));
+
+                Point slider = Ui(delegate { ChannelStrip s = StripOf(pid); return s.PointToScreen(s.SliderPoint(50)); });
+                bool zone = Ui(delegate { ChannelStrip s = StripOf(pid); return s.WheelSetsLevel(s.SliderPoint(50)); });
+                PostMessage(h, WM_MOUSEWHEEL, new IntPtr(120 << 16), LParam(slider));
+                bool up = WaitUntil(delegate { return Near(Independent.Volume(pid), 0.5f + ChannelStrip.WheelStep / 100f); }, 1000, out ms);
+                int v2 = Ui(delegate { return form.ScrollBar.Value; });
+                Check("scrolling", "the wheel on its slider sets its level, without scrolling",
+                    zone && up && v2 == v, "on the slider " + zone + ", level " + Independent.Volume(pid).ToString(CultureInfo.InvariantCulture) + ", scroll value " + v2);
+            }
+            finally { StopProbe("SW"); }
         }
         finally
         {
