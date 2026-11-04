@@ -581,8 +581,11 @@ namespace BetterMixer
         }
 
         // Channels that share a name are told apart by what their process plays, when that is known
-        // (ProcInfo.Role): Discord's two become "Discord (sounds)" and "Discord (voice)". The rest
-        // are numbered afterwards: "mpv", "mpv (2)".
+        // (ProcInfo.Role): Discord's two become "Discord (notifications)" and "Discord (voice)". The
+        // rest are numbered afterwards: "mpv", "mpv (2)".
+        // An app once seen with a voice process is kept in settings.txt ("voice.<app name>=1"), and
+        // its channels keep their role's name also when alone: Discord's sounds outside a call stay
+        // "Discord (notifications)", and keep that channel's place, name and hiding.
         static void NameRoles(List<AppGroup> groups)
         {
             Dictionary<string, int> count = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
@@ -596,12 +599,15 @@ namespace BetterMixer
             HashSet<string> withVoice = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
             foreach (AppGroup g in groups)
             {
-                if (g.IsSystem || count[g.Name] < 2) continue;
+                if (g.IsSystem) continue;
+                bool known = Settings.Get(VoiceKey(g.Name)) != null;
+                if (count[g.Name] < 2 && !known) continue;
                 string role = "";
                 foreach (Session s in g.Sessions)
                     if (s.Proc != null && (role = s.Proc.Role()).Length > 0) break;
                 roles[g] = role;
-                if (role == "voice") withVoice.Add(g.Name);
+                if (role == "voice" || known) withVoice.Add(g.Name);
+                if (role == "voice") Settings.Set(VoiceKey(g.Name), "1");
             }
             // Next to a voice process, the audio service plays the app's notifications (Discord's
             // message and call sounds), so it is labelled that way. NameKey still says "sounds".
@@ -612,6 +618,8 @@ namespace BetterMixer
                 kv.Key.Name = kv.Key.Name + " (" + label + ")";
             }
         }
+
+        static string VoiceKey(string appName) { return "voice." + appName.Replace("=", "_"); }
 
         // ---- names the user gave ----
         // Kept in settings.txt as "name.<app name>|<role>=<name>": the app's own name (its exe's

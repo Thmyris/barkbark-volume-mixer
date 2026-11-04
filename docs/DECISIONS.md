@@ -347,9 +347,16 @@ you disagree.
       - Next to a voice process, the audio service is labelled "notifications", since there it
         plays the app's own sounds (Discord's message and call sounds). Without one it stays
         "sounds". A name you give it is kept under "sounds" either way.
+      - **Alone, too** (at your request, 2026-11-04): Discord's voice process exists only after
+        you join a call, so outside one the sounds were a lone "Discord" channel. That lost its
+        place in the order too, which is keyed by the name. An app seen once with a voice process
+        is now remembered in `settings.txt` (`voice.Discord=1`), and from then on its channels are
+        named by role even when alone: "Discord (notifications)", or "Discord (voice)". An app
+        never seen with a voice process (Vivaldi, Claude, WhatsApp's audio services) keeps its
+        plain name. Until Discord's first call after this change, its sounds read "Discord".
 
-      Neither looks at the install folder or version (`app-1.0.9266`), and nothing is saved, so the
-      names survive Discord updates. They would only break if Discord renamed `discord_voice.node`
+      Neither looks at the install folder or version (`app-1.0.9266`), and the one saved fact is
+      keyed by the app's name, so the names survive Discord updates. They would only break if Discord renamed `discord_voice.node`
       or Chromium renamed its audio service; the channel then falls back to "Discord (2)". A
       channel whose role is unknown keeps the plain numbering ("mpv", "mpv (2)").
 
@@ -399,7 +406,8 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   again without changes;
 - names by role: probes posing as an audio service and as a voice process get "(sounds)" and
   "(voice)", a plain one keeps its name; on your machine Discord reads "Discord (sounds)" and
-  "Discord (voice)";
+  "Discord (voice)"; with the voice probe gone the sounds probe keeps "(notifications)" and its
+  place in the order, while an audio service never seen with voice keeps its plain name;
 - hiding a device and an app (kept across the app starting again), the eye button showing them
   dimmed with "Show", and going when nothing is hidden (`tests\out\snapshot-hidden.png`);
 - reordering apps: a new app at the end, the menu's Move items (disabled at the ends, up/down in

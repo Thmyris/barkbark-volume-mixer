@@ -336,11 +336,13 @@ static class MixerTests
         string dll = Path.Combine(outDir, "probes", "bvm_voice_test.dll");
         Directory.CreateDirectory(Path.GetDirectoryName(dll));
         File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), dll, true);
+        Ui(delegate { Settings.Remove("voice.BVM Role Probe"); return 0; });
         int sounds = StartProbe("RS", "BVM Role Probe", Guid.Empty, Guid.Empty, null, "--utility-sub-type=audio.mojom.AudioService");
         int voice = StartProbe("RV", "BVM Role Probe", Guid.Empty, Guid.Empty, null, "\"--load=" + dll + "\"");
         int plain = StartProbe("RP", "BVM Role Probe", Guid.Empty, Guid.Empty);
+        int other = StartProbe("RO", "BVM Sounds Only", Guid.Empty, Guid.Empty, null, "--utility-sub-type=audio.mojom.AudioService");
         long ms;
-        WaitUntil(delegate { return StripOf(sounds) != null && StripOf(voice) != null && StripOf(plain) != null; }, 3000, out ms);
+        WaitUntil(delegate { return StripOf(sounds) != null && StripOf(voice) != null && StripOf(plain) != null && StripOf(other) != null; }, 3000, out ms);
         string names = Ui(delegate
         {
             List<string> n = new List<string>();
@@ -349,9 +351,23 @@ static class MixerTests
         });
         Check("names", "same-named channels are named by what they play (Discord's notifications and voice); others keep the name",
             names == "BVM Role Probe (notifications) | BVM Role Probe (voice) | BVM Role Probe", names);
-        StopProbe("RS");
+        string remembered = Ui(delegate { return Settings.Get("voice.BVM Role Probe") ?? "(none)"; });
+        Check("names", "an app seen with a voice process is remembered", remembered == "1", "voice.BVM Role Probe=" + remembered);
+
+        // Out of a call only the app's sounds are left: the channel keeps its "(notifications)" name.
         StopProbe("RV");
         StopProbe("RP");
+        WaitUntil(delegate { return StripOf(voice) == null && StripOf(plain) == null; }, 3000, out ms);
+        string lone = Ui(delegate { ChannelStrip s = StripOf(sounds); return s != null ? s.Title : "(none)"; });
+        Check("names", "alone, the sounds of an app with voice are still named \"(notifications)\"",
+            lone == "BVM Role Probe (notifications)", lone);
+        string order = Ui(delegate { AppGroup g = GroupOf(sounds); return g != null ? Mixer.OrderKey(g) : "(none)"; });
+        Check("names", "and keep that channel's place in the order", order == "BVM Role Probe (notifications)", order);
+        string plainSounds = Ui(delegate { ChannelStrip s = StripOf(other); return s != null ? s.Title : "(none)"; });
+        Check("names", "an app's sounds alone, never seen with voice, keep the app's name", plainSounds == "BVM Sounds Only", plainSounds);
+        StopProbe("RS");
+        StopProbe("RO");
+        Ui(delegate { Settings.Remove("voice.BVM Role Probe"); return 0; });
     }
 
     static void TestAppsAppear()
