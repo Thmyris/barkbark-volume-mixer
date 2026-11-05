@@ -66,7 +66,8 @@ you disagree.
    - `build.ps1` renames a locked `bin\BetterVolumeMixer.exe` (a copy you are running) to
      `BetterVolumeMixer.old-<time>.exe` instead of failing or closing your copy.
 
-20. **The name is BarkBark Better Volume Mixer** (at your request, 2026-11-03), version 1.0. It
+20. **The name is BarkBark Volume Mixer** (at your request, 2026-11-03; "Better" dropped from
+    it 2026-11-05, before the first release), version 1.0. It
     shows in the window title, the tray tooltip, Task Manager and the installer. Both live in
     `src\App.cs`. The internal names stay `BetterVolumeMixer`: the exe file, the data folder
     (`%LOCALAPPDATA%\BetterVolumeMixer`, with your settings), the startup entry, the single-copy
@@ -121,7 +122,7 @@ you disagree.
     the notes. It refuses when the release exists or the commit is not pushed yet.
     - **The installer needs admin rights**, unlike BBVideoCutter's per-user one: the SndVol.exe
       redirect is in HKLM, and the exe Windows runs in place of a system program belongs where only
-      administrators can change it (`Program Files\BarkBark Better Volume Mixer`). Options:
+      administrators can change it (`Program Files\BarkBark Volume Mixer`). Options:
       "Open this mixer instead of the Windows volume mixer" (on; skipped when another program
       already redirects SndVol.exe), "Start with Windows" (on; the same entry as the tray menu's),
       and a desktop shortcut (off). It asks a running mixer to exit first (the install scripts'

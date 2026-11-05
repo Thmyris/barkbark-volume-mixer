@@ -1,4 +1,4 @@
-; Inno Setup script for BarkBark Better Volume Mixer. Builds release\out\BetterVolumeMixer-Setup.exe
+; Inno Setup script for BarkBark Volume Mixer. Builds release\out\BetterVolumeMixer-Setup.exe
 ; around release\out\stage\BetterVolumeMixer\, which make_release.ps1 fills from one build (the
 ; script comes from the BarkBark suite's apps\release template). Not run by itself: make_release.bat
 ; (or make_release.ps1) builds the exe first, then compiles this with ISCC /DMyAppVersion=<version>.
@@ -7,7 +7,7 @@
 ; install.ps1: the redirect that makes Windows open this mixer for SndVol.exe lives in HKLM, and
 ; Windows runs the exe it names in place of a system program, so only administrators may change it.
 
-#define MyAppName "BarkBark Better Volume Mixer"
+#define MyAppName "BarkBark Volume Mixer"
 #ifndef MyAppVersion
   #error MyAppVersion is not set: build with make_release.bat
 #endif

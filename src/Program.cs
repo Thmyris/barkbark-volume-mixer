@@ -1,4 +1,4 @@
-// BarkBark Better Volume Mixer: a replacement for the Windows 10 Volume Mixer (SndVol.exe).
+// BarkBark Volume Mixer: a replacement for the Windows 10 Volume Mixer (SndVol.exe).
 //
 // When installed in place of SndVol.exe (install.ps1), Windows starts this program with SndVol's
 // path and switches as arguments, which are ignored, and every way of opening the old mixer opens

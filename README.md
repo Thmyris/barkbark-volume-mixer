@@ -1,4 +1,4 @@
-# <img src="docs/logo.png" width="44" align="absmiddle" alt=""> BarkBark Better Volume Mixer
+# <img src="docs/logo.png" width="44" align="absmiddle" alt=""> BarkBark Volume Mixer
 
 A replacement for the Windows 10 Volume Mixer (`SndVol.exe`). Same job, same place it opens from,
 without the stale sliders, the missing apps and the sliders that move when you touch another.

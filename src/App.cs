@@ -14,7 +14,7 @@ namespace BetterMixer
     // SndVol.exe redirect carry over.
     public static class App
     {
-        public const string Name = "BarkBark Better Volume Mixer";
+        public const string Name = "BarkBark Volume Mixer";
         public const string Version = "1.0";
     }
 }

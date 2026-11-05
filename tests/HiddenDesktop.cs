@@ -320,7 +320,7 @@ static class HiddenDesktop
             foreach (IntPtr w in Windows(first.dwProcessId))
             {
                 string t = Text(w);
-                if (t.StartsWith("BarkBark Better Volume Mixer")) windows++;
+                if (t.StartsWith("BarkBark Volume Mixer")) windows++;
                 StringBuilder cls = new StringBuilder(256);
                 GetClassNameW(w, cls, cls.Capacity);
                 all.Add(cls + " '" + t + "'");

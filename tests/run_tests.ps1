@@ -75,7 +75,7 @@ $h = @{}
 foreach ($pair in ($line -replace ' title=.*$', '') -split ' ') { $k, $v = $pair -split '=', 2; $h[$k] = $v }
 $title = if ($line -match 'title=(.*)$') { $Matches[1] } else { '' }
 Report ([int]$h['window_ms'] -ge 0 -and [int]$h['window_ms'] -le $startupBudgetMs) "real exe: window up within $startupBudgetMs ms when started with SndVol's arguments" "$($h['window_ms']) ms"
-Report ($title -like 'BarkBark Better Volume Mixer*') 'real exe: window title' $title
+Report ($title -like 'BarkBark Volume Mixer*') 'real exe: window title' $title
 $wantHeight = [Math]::Round(506 * [int]$h['dpi'] / 96)   # MixerForm.ColumnsHeight
 # Past 10 apps (whatever is playing on this PC) the window is taller by the scroll bar under them.
 $withBar = $wantHeight + [int]$h['hbar']

@@ -1,4 +1,4 @@
-# Makes Better Volume Mixer open everywhere Windows would open the old Volume Mixer (SndVol.exe):
+# Makes BarkBark Volume Mixer open everywhere Windows would open the old Volume Mixer (SndVol.exe):
 # the taskbar speaker's "Open Volume mixer", Win+R "sndvol", shortcuts, and other programs.
 #
 # Run it from an elevated PowerShell ("Run as administrator"). It

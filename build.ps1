@@ -23,7 +23,7 @@ if (Test-Path $main) {
     try { [IO.File]::Open($main, 'Open', 'ReadWrite', 'None').Dispose() }
     catch {
         Move-Item $main (Join-Path $bin ('BetterVolumeMixer.old-{0}.exe' -f (Get-Date -Format 'yyyyMMdd-HHmmss')))
-        'NOTE A running Better Volume Mixer still uses the previous build. Exit it (tray icon > Exit) and start bin\BetterVolumeMixer.exe again.'
+        'NOTE A running BarkBark Volume Mixer still uses the previous build. Exit it (tray icon > Exit) and start bin\BetterVolumeMixer.exe again.'
     }
 }
 

@@ -1,4 +1,4 @@
-# Makes a release of BarkBark Better Volume Mixer (the BarkBark suite's standard: apps/README.md in the BarkBark suite
+# Makes a release of BarkBark Volume Mixer (the BarkBark suite's standard: apps/README.md in the BarkBark suite
 # assets). From one build:
 #   release\out\BetterVolumeMixer-Portable.zip   a BetterVolumeMixer folder with the app: unzip anywhere and run
 #   release\out\BetterVolumeMixer-Setup.exe      the installer (Inno Setup 6, release\installer.iss)
@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 
 # ---- the app ----
 $App = @{
-    Name           = 'BarkBark Better Volume Mixer'
+    Name           = 'BarkBark Volume Mixer'
     # The file names: BetterVolumeMixer.exe, BetterVolumeMixer-Setup.exe, BetterVolumeMixer-Portable.zip.
     Short          = 'BetterVolumeMixer'
     Repo           = 'Thmyris/better-volume-mixer'
