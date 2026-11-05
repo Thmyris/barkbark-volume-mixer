@@ -7,7 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     public sealed class DeviceInfo
     {

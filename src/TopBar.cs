@@ -5,7 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     // One output device: its icon and short name, "Default" under the default device, and a bar
     // in the accent colour under the one shown. Space or Enter picks it, like a click.

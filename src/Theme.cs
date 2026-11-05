@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     // The DPI that sizes are scaled by. Control.DeviceDpi is no use here: in .NET Framework it
     // stays 96 unless the app opts into WinForms' own high-DPI mode, while the fonts already

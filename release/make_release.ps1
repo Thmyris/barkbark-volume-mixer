@@ -1,7 +1,7 @@
 # Makes a release of BarkBark Volume Mixer (the BarkBark suite's standard: apps/README.md in the BarkBark suite
 # assets). From one build:
-#   release\out\BetterVolumeMixer-Portable.zip   a BetterVolumeMixer folder with the app: unzip anywhere and run
-#   release\out\BetterVolumeMixer-Setup.exe      the installer (Inno Setup 6, release\installer.iss)
+#   release\out\BarkBarkVolumeMixer-Portable.zip   a BarkBarkVolumeMixer folder with the app: unzip anywhere and run
+#   release\out\BarkBarkVolumeMixer-Setup.exe      the installer (Inno Setup 6, release\installer.iss)
 # then, when asked (or with -Publish), publishes both as GitHub release v<version> of Thmyris/better-volume-mixer,
 # which the app's updater finds. The release notes are the version's "## <version>" section in
 # CHANGELOG.md. make_release.bat runs this by double-click.
@@ -13,8 +13,8 @@ $ErrorActionPreference = 'Stop'
 # ---- the app ----
 $App = @{
     Name           = 'BarkBark Volume Mixer'
-    # The file names: BetterVolumeMixer.exe, BetterVolumeMixer-Setup.exe, BetterVolumeMixer-Portable.zip.
-    Short          = 'BetterVolumeMixer'
+    # The file names: BarkBarkVolumeMixer.exe, BarkBarkVolumeMixer-Setup.exe, BarkBarkVolumeMixer-Portable.zip.
+    Short          = 'BarkBarkVolumeMixer'
     Repo           = 'Thmyris/better-volume-mixer'
     # Where the version is written (relative to the project root), and a regex whose first group is it.
     VersionFile    = 'src\App.cs'
@@ -22,7 +22,7 @@ $App = @{
     # Run in the project root by cmd; builds what Files names.
     Build          = 'powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1'
     # What ships, relative to the project root ("folder\*" for a folder's contents).
-    Files          = @('bin\BetterVolumeMixer.exe')
+    Files          = @('bin\BarkBarkVolumeMixer.exe')
 }
 
 $root = Split-Path $PSScriptRoot -Parent

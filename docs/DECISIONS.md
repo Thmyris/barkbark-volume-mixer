@@ -19,7 +19,7 @@ you disagree.
    Options" Debugger value for `SndVol.exe` in both registry views (64- and 32-bit). From then on,
    anything that starts `SndVol.exe` starts this mixer: the taskbar speaker's "Open Volume mixer",
    Win+R `sndvol`, shortcuts, other apps. Process Explorer replaces Task Manager the same way.
-   The exe is copied to `C:\Program Files\BetterVolumeMixer` because Windows runs it in place of
+   The exe is copied to `C:\Program Files\BarkBarkVolumeMixer` because Windows runs it in place of
    a system program, so only administrators should be able to replace it. The script refuses to
    overwrite a redirect another program set (unless `-Force`), and `uninstall.ps1` removes only
    its own value. **I did not run it**: it needs admin and changes system settings. Run it
@@ -40,7 +40,7 @@ you disagree.
      dark menu, so the menu draws its own.
    - **Start with Windows** (added at your request on 2026-11-03). It is off until you tick it; I
      did not turn it on for you, since it writes a startup entry to your account. Ticking it adds
-     `"<this exe>" /tray` as `BetterVolumeMixer` under `HKCU\...\CurrentVersion\Run`. With `/tray`
+     `"<this exe>" /tray` as `BarkBarkVolumeMixer` under `HKCU\...\CurrentVersion\Run`. With `/tray`
      only the icon shows at sign-in, and the program does nothing until you open it. A `/tray` start
      while a copy is running just exits.
      - The tick is read from the registry each time the menu opens. An entry that starts another
@@ -59,20 +59,23 @@ you disagree.
      stop the tests' copy from ever starting on its hidden desktop. A copy on another desktop could
      not show its window on yours anyway.
    - `install.ps1` and `uninstall.ps1` ask the installed copy to exit through a named event
-     (`Local\BetterVolumeMixer.Exit.<pid>`) and end it only after 3 s. Closing its window (the old
+     (`Local\BarkBarkVolumeMixer.Exit.<pid>`) and end it only after 3 s. Closing its window (the old
      way) no longer works, since a hidden window cannot be closed that way. I used an event rather
      than a window message because the tests found that a broadcast does not reach a copy on
      another desktop.
-   - `build.ps1` renames a locked `bin\BetterVolumeMixer.exe` (a copy you are running) to
-     `BetterVolumeMixer.old-<time>.exe` instead of failing or closing your copy.
+   - `build.ps1` renames a locked `bin\BarkBarkVolumeMixer.exe` (a copy you are running) to
+     `BarkBarkVolumeMixer.old-<time>.exe` instead of failing or closing your copy.
 
 20. **The name is BarkBark Volume Mixer** (at your request, 2026-11-03; "Better" dropped from
     it 2026-11-05, before the first release), version 1.0. It
     shows in the window title, the tray tooltip, Task Manager and the installer. Both live in
-    `src\App.cs`. The internal names stay `BetterVolumeMixer`: the exe file, the data folder
-    (`%LOCALAPPDATA%\BetterVolumeMixer`, with your settings), the startup entry, the single-copy
-    lock and the exit event. So your settings, "Start with Windows" and the SndVol.exe redirect
-    keep working, and `install.ps1` still finds its own redirect.
+    `src\App.cs`. The internal names are `BarkBarkVolumeMixer` (renamed from `BetterVolumeMixer`
+    at your request, 2026-11-05): the exe file, the data folder
+    (`%LOCALAPPDATA%\BarkBarkVolumeMixer`, with your settings), the startup entry, the single-copy
+    lock, the exit event and the release files. There is no code to carry over the old names:
+    nothing was released, and on your PC only the data folder existed (no install, redirect or
+    startup entry), so that folder is moved by hand
+    (`Move-Item "$env:LOCALAPPDATA\BetterVolumeMixer" "$env:LOCALAPPDATA\BarkBarkVolumeMixer"`).
 
 21. **The logo** (at your request, 2026-11-03): three mixer faders whose knobs are the app's own
     arrow thumbs, white on a blue-violet rounded tile, with the BarkBark paw badge in the top-left
@@ -92,8 +95,8 @@ you disagree.
       updates", opens the dialog: the version, what's new (the release notes), "Update now",
       "Later", "Skip this version" (the daily check then stays quiet about it), and "Check for
       updates automatically".
-    - **The update:** an installed copy downloads `BetterVolumeMixer-Setup.exe`; a portable copy
-      downloads `BetterVolumeMixer-Portable.zip` and unpacks it. After you agree, a PowerShell
+    - **The update:** an installed copy downloads `BarkBarkVolumeMixer-Setup.exe`; a portable copy
+      downloads `BarkBarkVolumeMixer-Portable.zip` and unpacks it. After you agree, a PowerShell
       helper with a small progress window starts outside the mixer's job, waits for the mixer to
       close, then runs the installer silently (`/VERYSILENT /RELAUNCH=1`; it starts the mixer
       again) or puts the new exe in place of the portable one (the old one back if that fails) and
@@ -116,8 +119,8 @@ you disagree.
 
 23. **Installer, portable zip and releases, like BBVideoCutter's** (at your request, 2026-11-03).
     `release\make_release.bat` (double-click; the work is in `make_release.ps1`) builds the exe,
-    `BetterVolumeMixer-Portable.zip` (a `BetterVolumeMixer` folder with the exe) and
-    `BetterVolumeMixer-Setup.exe` (Inno Setup 6) into `release\out\`, then asks before
+    `BarkBarkVolumeMixer-Portable.zip` (a `BarkBarkVolumeMixer` folder with the exe) and
+    `BarkBarkVolumeMixer-Setup.exe` (Inno Setup 6) into `release\out\`, then asks before
     publishing both as GitHub release `v<version>` with that version's `CHANGELOG.md` section as
     the notes. It refuses when the release exists or the commit is not pushed yet.
     - **The installer needs admin rights**, unlike BBVideoCutter's per-user one: the SndVol.exe
@@ -271,7 +274,7 @@ you disagree.
       segmented meter under it, the number, mute), scrolling down. In rows the window is 560 px wide
       and as tall as its rows (up to 90% of the screen). The button at the top right shows a small
       picture of the other look and switches to it, keeping the window's centre. The choice is
-      saved in `%LOCALAPPDATA%\BetterVolumeMixer\settings.txt` (`look=rows` or `look=columns`).
+      saved in `%LOCALAPPDATA%\BarkBarkVolumeMixer\settings.txt` (`look=rows` or `look=columns`).
       The same file keeps the device volumes of item 12. The look is not in the tray menu.
     - The column look's window is now 506 px tall at 100% scaling (it was 470), since the device
       tiles make the top bar taller.
@@ -365,7 +368,7 @@ you disagree.
       or Chromium renamed its audio service; the channel then falls back to "Discord (2)". A
       channel whose role is unknown keeps the plain numbering ("mpv", "mpv (2)").
 
-18. **Errors** go to `%LOCALAPPDATA%\BetterVolumeMixer\errors.log`, each distinct one once per
+18. **Errors** go to `%LOCALAPPDATA%\BarkBarkVolumeMixer\errors.log`, each distinct one once per
     run. The program keeps running.
 
 19. **Microphone playback shows only while it plays** (at your request, 2026-11-03). When Windows
@@ -463,8 +466,8 @@ Not verified:
   could not move (it is locked), and mute was on for a few milliseconds, then restored and
   verified.
 - Windows remembers a level per exe; for `MixerProbe.exe` it is left at 100%.
-- A scratch key `HKCU\Software\BetterVolumeMixerTest` is created and deleted by the install test
+- A scratch key `HKCU\Software\BarkBarkVolumeMixerTest` is created and deleted by the install test
   and the "Start with Windows" test. Your real `Run` key is only read.
 - The real exe the tests run keeps its data folder under `tests\out` (the
-  `BETTERVOLUMEMIXER_DATA` variable, set only for the test processes), so your
-  `%LOCALAPPDATA%\BetterVolumeMixer` is never touched.
+  `BARKBARKVOLUMEMIXER_DATA` variable, set only for the test processes), so your
+  `%LOCALAPPDATA%\BarkBarkVolumeMixer` is never touched.

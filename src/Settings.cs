@@ -9,7 +9,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     public static class Settings
     {

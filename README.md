@@ -53,8 +53,8 @@ right-click for "Open Volume Mixer", "Start with Windows" and "Exit". Exit is th
 the program yourself. Only one copy runs: starting it again brings its window forward, also when it
 is hidden in the tray.
 
-"Start with Windows" (off until you tick it) adds a startup entry, `BetterVolumeMixer` under
-`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, that runs `BetterVolumeMixer.exe /tray`: at
+"Start with Windows" (off until you tick it) adds a startup entry, `BarkBarkVolumeMixer` under
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, that runs `BarkBarkVolumeMixer.exe /tray`: at
 sign-in only the tray icon shows. Task Manager's Startup tab can switch it off too; the tick shows
 that.
 
@@ -68,37 +68,37 @@ Build (needs only the `csc.exe` of .NET Framework 4, which ships with Windows 10
 
 ```powershell
 .\build.ps1
-.\bin\BetterVolumeMixer.exe
+.\bin\BarkBarkVolumeMixer.exe
 ```
 
 A copy running from `bin` locks its exe. `build.ps1` then renames it to
-`BetterVolumeMixer.old-<time>.exe` and builds a new one; exit the old copy from its tray icon to use
+`BarkBarkVolumeMixer.old-<time>.exe` and builds a new one; exit the old copy from its tray icon to use
 the new build. Old copies are deleted by the next build once nothing runs them.
 
 Make Windows open it everywhere it would open the old mixer (taskbar speaker > "Open Volume mixer",
 Win+R `sndvol`, shortcuts, other programs). From an elevated PowerShell:
 
 ```powershell
-.\install.ps1      # copies the exe to C:\Program Files\BetterVolumeMixer and redirects SndVol.exe there
+.\install.ps1      # copies the exe to C:\Program Files\BarkBarkVolumeMixer and redirects SndVol.exe there
 .\uninstall.ps1    # puts everything back
 ```
 
 `install.ps1` uses the "Image File Execution Options" Debugger value for `SndVol.exe` (the way
 Process Explorer replaces Task Manager). `SndVol.exe` itself is not changed. It will not replace a
 redirect another program set unless you pass `-Force`. Both scripts first make a running installed
-copy exit (through the event `Local\BetterVolumeMixer.Exit.<pid>` it listens on), and end it only if
+copy exit (through the event `Local\BarkBarkVolumeMixer.Exit.<pid>` it listens on), and end it only if
 it has not exited after 3 seconds. If "Start with Windows" is on for another copy (say, `bin`),
 `install.ps1` points it at the installed copy; `uninstall.ps1` removes it when it starts the
 installed copy.
 
 The window opens in the middle of the screen, sized to fit its channels, and keeps fitting while
 apps come and go (until you resize it). Unexpected errors go to
-`%LOCALAPPDATA%\BetterVolumeMixer\errors.log`.
+`%LOCALAPPDATA%\BarkBarkVolumeMixer\errors.log`.
 
 ## Releases
 
-Download `BetterVolumeMixer-Setup.exe` (installs to Program Files and makes Windows open this mixer
-for `sndvol`; asks for admin rights) or `BetterVolumeMixer-Portable.zip` (unzip anywhere and run)
+Download `BarkBarkVolumeMixer-Setup.exe` (installs to Program Files and makes Windows open this mixer
+for `sndvol`; asks for admin rights) or `BarkBarkVolumeMixer-Portable.zip` (unzip anywhere and run)
 from the [latest release](https://github.com/Thmyris/better-volume-mixer/releases/latest).
 
 To make one: raise `Version` in `src\App.cs`, add its section to `CHANGELOG.md`, commit and push,
@@ -121,7 +121,7 @@ their window transparent, off-screen and unable to activate (`tests\QuietWindows
 exe runs on a separate desktop that is never displayed (`tests\HiddenDesktop.cs`). That desktop has
 no taskbar, so no test puts a tray icon on yours; the in-process tests never show theirs. The real
 exe there is a separate copy from one you have running, and keeps its data folder under
-`tests\out` (`BETTERVOLUMEMIXER_DATA`). Real apps' levels are only read, and the test checks they
+`tests\out` (`BARKBARKVOLUMEMIXER_DATA`). Real apps' levels are only read, and the test checks they
 are unchanged at the end. The device level and mute test runs on a device whose level can change,
 other than the default when there is one, and puts it back.
 

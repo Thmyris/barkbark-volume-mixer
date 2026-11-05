@@ -1,5 +1,5 @@
-; Inno Setup script for BarkBark Volume Mixer. Builds release\out\BetterVolumeMixer-Setup.exe
-; around release\out\stage\BetterVolumeMixer\, which make_release.ps1 fills from one build (the
+; Inno Setup script for BarkBark Volume Mixer. Builds release\out\BarkBarkVolumeMixer-Setup.exe
+; around release\out\stage\BarkBarkVolumeMixer\, which make_release.ps1 fills from one build (the
 ; script comes from the BarkBark suite's apps\release template). Not run by itself: make_release.bat
 ; (or make_release.ps1) builds the exe first, then compiles this with ISCC /DMyAppVersion=<version>.
 ;
@@ -12,7 +12,7 @@
   #error MyAppVersion is not set: build with make_release.bat
 #endif
 #define MyAppPublisher "Thmyris"
-#define MyAppExeName "BetterVolumeMixer.exe"
+#define MyAppExeName "BarkBarkVolumeMixer.exe"
 #define Ifeo "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SndVol.exe"
 
 [Setup]
@@ -28,7 +28,7 @@ DisableProgramGroupPage=yes
 SetupIconFile=..\assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 OutputDir=out
-OutputBaseFilename=BetterVolumeMixer-Setup
+OutputBaseFilename=BarkBarkVolumeMixer-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -49,8 +49,8 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 [Files]
 ; The exe by name, so a build without it fails here instead of making an empty installer; then
 ; anything else make_release.ps1 staged.
-Source: "out\stage\BetterVolumeMixer\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "out\stage\BetterVolumeMixer\*"; Excludes: "{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "out\stage\BarkBarkVolumeMixer\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "out\stage\BarkBarkVolumeMixer\*"; Excludes: "{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -63,7 +63,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Root: HKLM64; Subkey: "{#Ifeo}"; ValueType: string; ValueName: "Debugger"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: sndvol; Check: SndVolFree(True)
 Root: HKLM32; Subkey: "{#Ifeo}"; ValueType: string; ValueName: "Debugger"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: sndvol; Check: SndVolFree(False)
 ; The same entry the tray menu's "Start with Windows" writes, so its tick shows it.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "BetterVolumeMixer"; ValueData: """{app}\{#MyAppExeName}"" /tray"; Flags: uninsdeletevalue; Tasks: startup
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "BarkBarkVolumeMixer"; ValueData: """{app}\{#MyAppExeName}"" /tray"; Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
 ; Started as the user who ran Setup, not as the administrator, so it has their settings.
@@ -80,7 +80,7 @@ begin
   if Native then Root := HKLM64 else Root := HKLM32;
   Result := True;
   if RegQueryStringValue(Root, '{#Ifeo}', 'Debugger', Old) then
-    Result := (Old = '') or (Pos('BETTERVOLUMEMIXER.EXE', Uppercase(Old)) > 0);
+    Result := (Old = '') or (Pos('BARKBARKVOLUMEMIXER.EXE', Uppercase(Old)) > 0);
 end;
 
 function RelaunchAfterUpdate: Boolean;
@@ -89,7 +89,7 @@ begin
 end;
 
 { Asks a running mixer from this folder to exit, as install.ps1 does: it sets the event the mixer
-  listens on (Local\BetterVolumeMixer.Exit.<pid>) and waits up to 3 seconds. A mixer hidden in
+  listens on (Local\BarkBarkVolumeMixer.Exit.<pid>) and waits up to 3 seconds. A mixer hidden in
   the tray has no window to close. }
 procedure StopMixer(Dir: String);
 var
@@ -98,8 +98,8 @@ var
 begin
   Script :=
     '$d = ''' + Dir + '''; ' +
-    'Get-Process BetterVolumeMixer -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { ' +
-    '$e = $null; if ([Threading.EventWaitHandle]::TryOpenExisting(''Local\BetterVolumeMixer.Exit.'' + $_.Id, [ref]$e)) { [void]$e.Set(); $e.Dispose() }; ' +
+    'Get-Process BarkBarkVolumeMixer -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { ' +
+    '$e = $null; if ([Threading.EventWaitHandle]::TryOpenExisting(''Local\BarkBarkVolumeMixer.Exit.'' + $_.Id, [ref]$e)) { [void]$e.Set(); $e.Dispose() }; ' +
     '[void]$_.WaitForExit(3000) }';
   Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -NonInteractive -Command "' + Script + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
@@ -121,10 +121,10 @@ var
   Run: String;
 begin
   { "Start with Windows" ticked in the mixer (not by Setup) goes too, with Task Manager's switch for it. }
-  if (CurUninstallStep = usPostUninstall) and RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BetterVolumeMixer', Run) and
+  if (CurUninstallStep = usPostUninstall) and RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BarkBarkVolumeMixer', Run) and
      (Pos(Uppercase(ExpandConstant('{app}')), Uppercase(Run)) > 0) then
   begin
-    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BetterVolumeMixer');
-    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'BetterVolumeMixer');
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BarkBarkVolumeMixer');
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'BarkBarkVolumeMixer');
   end;
 end;

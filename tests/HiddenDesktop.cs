@@ -120,7 +120,7 @@ static class HiddenDesktop
         StringBuilder cmd = new StringBuilder("\"" + args[first] + "\"");
         for (int i = first + 1; i < args.Length; i++) cmd.Append(" \"").Append(args[i]).Append('"');
 
-        deskName = "BetterMixerTest" + Process.GetCurrentProcess().Id;
+        deskName = "BarkBarkMixerTest" + Process.GetCurrentProcess().Id;
         desk = CreateDesktopW(deskName, IntPtr.Zero, IntPtr.Zero, 0, GENERIC_ALL, IntPtr.Zero);
         if (desk == IntPtr.Zero) { Console.Error.WriteLine("CreateDesktop failed: " + Marshal.GetLastWin32Error()); return 3; }
 
@@ -255,7 +255,7 @@ static class HiddenDesktop
         while (sw.ElapsedMilliseconds < timeoutMs)
         {
             EventWaitHandle e;
-            if (EventWaitHandle.TryOpenExisting(@"Local\BetterVolumeMixer.Exit." + pid, out e)) { e.Dispose(); return sw.ElapsedMilliseconds; }
+            if (EventWaitHandle.TryOpenExisting(@"Local\BarkBarkVolumeMixer.Exit." + pid, out e)) { e.Dispose(); return sw.ElapsedMilliseconds; }
             Thread.Sleep(5);
         }
         return -1;
@@ -277,7 +277,7 @@ static class HiddenDesktop
     static bool RequestExit(int pid)
     {
         EventWaitHandle e;
-        if (!EventWaitHandle.TryOpenExisting(@"Local\BetterVolumeMixer.Exit." + pid, out e)) return false;
+        if (!EventWaitHandle.TryOpenExisting(@"Local\BarkBarkVolumeMixer.Exit." + pid, out e)) return false;
         using (e) e.Set();
         return true;
     }

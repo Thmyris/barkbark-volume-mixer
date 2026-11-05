@@ -1,4 +1,4 @@
-# Compiles bin\BetterVolumeMixer.exe (and, with -Tests, the test programs) with the .NET Framework
+# Compiles bin\BarkBarkVolumeMixer.exe (and, with -Tests, the test programs) with the .NET Framework
 # compiler that ships with Windows 10. No SDK or package is needed.
 # /target:winexe means no console window ever opens.
 param([switch]$Tests)
@@ -17,19 +17,19 @@ $refs = @('/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Web
 # A running copy (it stays in the tray) keeps its exe locked, but a locked file can still be
 # renamed. Move it aside so the new build can be written; the running copy keeps its old file.
 # Old builds are deleted once nothing runs them.
-Get-ChildItem $bin -Filter 'BetterVolumeMixer.old-*.exe' | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
-$main = Join-Path $bin 'BetterVolumeMixer.exe'
+Get-ChildItem $bin -Filter 'BarkBarkVolumeMixer.old-*.exe' | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
+$main = Join-Path $bin 'BarkBarkVolumeMixer.exe'
 if (Test-Path $main) {
     try { [IO.File]::Open($main, 'Open', 'ReadWrite', 'None').Dispose() }
     catch {
-        Move-Item $main (Join-Path $bin ('BetterVolumeMixer.old-{0}.exe' -f (Get-Date -Format 'yyyyMMdd-HHmmss')))
-        'NOTE A running BarkBark Volume Mixer still uses the previous build. Exit it (tray icon > Exit) and start bin\BetterVolumeMixer.exe again.'
+        Move-Item $main (Join-Path $bin ('BarkBarkVolumeMixer.old-{0}.exe' -f (Get-Date -Format 'yyyyMMdd-HHmmss')))
+        'NOTE A running BarkBark Volume Mixer still uses the previous build. Exit it (tray icon > Exit) and start bin\BarkBarkVolumeMixer.exe again.'
     }
 }
 
 # assets\app.ico (drawn by tools\make_icon.py) is the exe's icon, which the window and tray use too.
-& $csc /nologo /optimize+ /target:winexe /platform:anycpu $refs "/win32icon:$root\assets\app.ico" "/out:$bin\BetterVolumeMixer.exe" $app (Join-Path $root 'src\Program.cs')
-if ($LASTEXITCODE -ne 0) { throw "csc failed building BetterVolumeMixer.exe" }
+& $csc /nologo /optimize+ /target:winexe /platform:anycpu $refs "/win32icon:$root\assets\app.ico" "/out:$bin\BarkBarkVolumeMixer.exe" $app (Join-Path $root 'src\Program.cs')
+if ($LASTEXITCODE -ne 0) { throw "csc failed building BarkBarkVolumeMixer.exe" }
 
 if ($Tests) {
     $t = Join-Path $root 'tests'

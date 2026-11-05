@@ -27,7 +27,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
-using BetterMixer;
+using BarkBarkMixer;
 
 [assembly: AssemblyTitle("Mixer Test Probe")]
 

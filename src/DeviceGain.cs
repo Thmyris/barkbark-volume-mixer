@@ -11,7 +11,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     public sealed class DeviceGains : IDisposable
     {

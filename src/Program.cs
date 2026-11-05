@@ -12,19 +12,19 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle(BetterMixer.App.Name)]
-[assembly: AssemblyProduct(BetterMixer.App.Name)]
+[assembly: AssemblyTitle(BarkBarkMixer.App.Name)]
+[assembly: AssemblyProduct(BarkBarkMixer.App.Name)]
 [assembly: AssemblyCompany("Thmyris")]
-[assembly: AssemblyVersion(BetterMixer.App.Version + ".0.0")]
-[assembly: AssemblyFileVersion(BetterMixer.App.Version + ".0.0")]
-[assembly: AssemblyInformationalVersion(BetterMixer.App.Version)]
+[assembly: AssemblyVersion(BarkBarkMixer.App.Version + ".0.0")]
+[assembly: AssemblyFileVersion(BarkBarkMixer.App.Version + ".0.0")]
+[assembly: AssemblyInformationalVersion(BarkBarkMixer.App.Version)]
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
 
     static class Program
     {
-        const string MutexName = @"Local\BetterVolumeMixer.SingleInstance";
+        const string MutexName = @"Local\BarkBarkVolumeMixer.SingleInstance";
         static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
         const int ASFW_ANY = -1;
 
@@ -74,7 +74,7 @@ namespace BetterMixer
                 }
 
                 // The tests point this at a scratch folder, so they never touch the user's saved position.
-                string dataDir = Environment.GetEnvironmentVariable("BETTERVOLUMEMIXER_DATA");
+                string dataDir = Environment.GetEnvironmentVariable("BARKBARKVOLUMEMIXER_DATA");
                 if (!string.IsNullOrEmpty(dataDir)) MixerForm.DataDir = dataDir;
 
                 SetProcessDPIAware();

@@ -1,8 +1,8 @@
 @echo off
 REM ===================================================================
 REM Makes a release of BarkBark Volume Mixer (double-click it):
-REM   release\out\BetterVolumeMixer-Portable.zip
-REM   release\out\BetterVolumeMixer-Setup.exe
+REM   release\out\BarkBarkVolumeMixer-Portable.zip
+REM   release\out\BarkBarkVolumeMixer-Setup.exe
 REM then asks whether to publish them as GitHub release v<version>, which
 REM running copies find and install with their updater. See
 REM make_release.ps1 for the steps. Arguments go through:

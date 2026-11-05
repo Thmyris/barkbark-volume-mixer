@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     public static class AppWindow
     {

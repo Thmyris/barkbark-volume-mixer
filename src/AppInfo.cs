@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     // One process that owns audio sessions. Holds a process handle, so a reused PID is never
     // mistaken for the old process.

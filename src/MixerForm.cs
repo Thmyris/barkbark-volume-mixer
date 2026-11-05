@@ -10,12 +10,12 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     public sealed class MixerForm : Form, IMessageFilter
     {
         public static string DataDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BetterVolumeMixer");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BarkBarkVolumeMixer");
         // Tests: never take the foreground, and keep the window off-screen.
         public static bool TestMode;
 
@@ -29,7 +29,7 @@ namespace BetterMixer
         static extern IntPtr FindWindowW(string cls, string title);
 
         // Posted by a second copy of the program to ask this one to come to the front.
-        public static readonly int ShowMessage = RegisterWindowMessageW("BetterVolumeMixer.Show.v1");
+        public static readonly int ShowMessage = RegisterWindowMessageW("BarkBarkVolumeMixer.Show.v1");
         // Sent by Explorer when the taskbar is created again (after Explorer restarts).
         static readonly int TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
         static readonly int ProcessId = System.Diagnostics.Process.GetCurrentProcess().Id;
@@ -1048,7 +1048,7 @@ namespace BetterMixer
         // Unlike a window message it also reaches a copy on another desktop (the tests run one there).
         public static string ExitEventName(int pid)
         {
-            return @"Local\BetterVolumeMixer.Exit." + pid.ToString(CultureInfo.InvariantCulture);
+            return @"Local\BarkBarkVolumeMixer.Exit." + pid.ToString(CultureInfo.InvariantCulture);
         }
 
         void ListenForExitRequest()

@@ -4,14 +4,14 @@
 #
 # 1. MixerTests.exe: the mixer window with probe apps (see tests\MixerTests.cs for the list).
 # 2. Process start-up baseline: how long an empty .NET Framework exe takes to start.
-# 3. The real BetterVolumeMixer.exe, started the way Windows starts it in place of SndVol.exe:
+# 3. The real BarkBarkVolumeMixer.exe, started the way Windows starts it in place of SndVol.exe:
 #    window time, single copy (a second start hands over and exits), the X button with no taskbar
 #    to hide in, and the exit request the install scripts send. Then the hidden start (/tray) that
 #    "Start with Windows" uses.
 # 4. install.ps1 and uninstall.ps1, against scratch registry keys (tests\test_install.ps1).
 #
 # The real exe runs on its own desktop, so it is a separate copy from one the user has running,
-# and anything it writes (settings, errors.log) goes to tests\out\data-real (BETTERVOLUMEMIXER_DATA,
+# and anything it writes (settings, errors.log) goes to tests\out\data-real (BARKBARKVOLUMEMIXER_DATA,
 # set for the test processes only), not to the user's folder.
 #
 # -SoundDevice: part of the name of the one output device the meter test may play a quiet tone
@@ -30,10 +30,10 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
 $dataReal = Join-Path $out 'data-real'
 
-# $dataDir, when given, is set as BETTERVOLUMEMIXER_DATA for that process (and the ones it starts) only.
+# $dataDir, when given, is set as BARKBARKVOLUMEMIXER_DATA for that process (and the ones it starts) only.
 function Run-Exe($exe, [string]$arguments, $timeoutMs, $dataDir) {
     $psi = New-Object Diagnostics.ProcessStartInfo $exe, $arguments
-    if ($dataDir) { $psi.EnvironmentVariables['BETTERVOLUMEMIXER_DATA'] = $dataDir }
+    if ($dataDir) { $psi.EnvironmentVariables['BARKBARKVOLUMEMIXER_DATA'] = $dataDir }
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
@@ -68,7 +68,7 @@ $times = foreach ($i in 1..3) {
 # 3. The real exe on a hidden desktop.
 $sndvol = Join-Path $env:WINDIR 'System32\SndVol.exe'
 $png = Join-Path $out 'snapshot-real.png'
-$r = Run-Exe (Join-Path $bin 'HiddenDesktop.exe') "`"$png`" `"$(Join-Path $bin 'BetterVolumeMixer.exe')`" `"$sndvol`" -f 12345678" 60000 $dataReal
+$r = Run-Exe (Join-Path $bin 'HiddenDesktop.exe') "`"$png`" `"$(Join-Path $bin 'BarkBarkVolumeMixer.exe')`" `"$sndvol`" -f 12345678" 60000 $dataReal
 $line = $r.Out.Trim()
 "INFO real exe: $line"
 $h = @{}
@@ -90,7 +90,7 @@ Report ([int]$h['centered'] -eq 1) 'real exe: opens in the middle of the screen'
 # 3b. The real exe started the way "Start with Windows" starts it (/tray), on a hidden desktop.
 $dataTray = Join-Path $out 'data-tray'
 New-Item -ItemType Directory -Force $dataTray | Out-Null
-$r = Run-Exe (Join-Path $bin 'HiddenDesktop.exe') "tray `"$(Join-Path $bin 'BetterVolumeMixer.exe')`"" 60000 $dataTray
+$r = Run-Exe (Join-Path $bin 'HiddenDesktop.exe') "tray `"$(Join-Path $bin 'BarkBarkVolumeMixer.exe')`"" 60000 $dataTray
 $line = $r.Out.Trim()
 "INFO hidden start: $line"
 $h = @{}

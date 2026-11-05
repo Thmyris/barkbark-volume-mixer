@@ -6,7 +6,7 @@ using System;
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     [StructLayout(LayoutKind.Sequential)]
     public struct PropertyKey { public Guid fmtid; public int pid; }

@@ -18,7 +18,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
-using BetterMixer;
+using BarkBarkMixer;
 using Microsoft.Win32;
 
 static class MixerTests
@@ -46,7 +46,7 @@ static class MixerTests
     static readonly Dictionary<string, int> probePids = new Dictionary<string, int>();
     static volatile bool exitClicked, closedByExit;
     // "Start with Windows" writes here in tests, never to the real Run key.
-    const string ScratchKey = @"Software\BetterVolumeMixerTest";
+    const string ScratchKey = @"Software\BarkBarkVolumeMixerTest";
     static string realStartupBefore;
     static readonly List<string> defaultRequests = new List<string>();   // devices a tile click asked to make the default
     // Part of the name of the one output device the meter test may play sound on; null = no sound.
@@ -762,7 +762,7 @@ static class MixerTests
                 switchedOff == "False" && Ticked() == "True" && ScratchValue(Startup.ApprovedKey) == null && ScratchValue(Startup.RunKey) as string == want,
                 switchedOff + " -> " + Ticked());
 
-            SetScratchValue(Startup.RunKey, "\"C:\\Other\\BetterVolumeMixer.exe\" /tray", RegistryValueKind.String);
+            SetScratchValue(Startup.RunKey, "\"C:\\Other\\BarkBarkVolumeMixer.exe\" /tray", RegistryValueKind.String);
             string other = Ticked();
             Click("Start with Windows");
             Check("start with windows", "an entry that starts another copy shows unticked; ticking it points the entry here",
@@ -1538,7 +1538,7 @@ static class MixerTests
         using (MemoryStream ms = new MemoryStream())
         {
             using (System.IO.Compression.ZipArchive z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
-            using (StreamWriter w = new StreamWriter(z.CreateEntry("BetterVolumeMixer/" + Updater.ExeName).Open()))
+            using (StreamWriter w = new StreamWriter(z.CreateEntry("BarkBarkVolumeMixer/" + Updater.ExeName).Open()))
                 w.Write("NEW BUILD 9.9");
             zip = ms.ToArray();
         }
@@ -1596,7 +1596,7 @@ static class MixerTests
                 Ui(delegate { form.UpdateItem.PerformClick(); return 0; });
                 WaitUntil(delegate { return exited || said.Count > 0; }, 15000, out ms);
                 string text = script != null && File.Exists(script) ? File.ReadAllText(script) : "";
-                string newExe = Path.Combine(Path.GetTempPath(), "BetterVolumeMixer-update", "new", "BetterVolumeMixer", Updater.ExeName);
+                string newExe = Path.Combine(Path.GetTempPath(), "BarkBarkVolumeMixer-update", "new", "BarkBarkVolumeMixer", Updater.ExeName);
                 bool unpacked = File.Exists(newExe) && File.ReadAllText(newExe) == "NEW BUILD 9.9";
                 Check("updates", "Update now on a portable copy downloads and unpacks the zip, asks before closing, starts the helper and closes",
                     exited && unpacked && confirmed != null && confirmed.Contains("9.9") && text.Contains("Get-Process -Id " + Process.GetCurrentProcess().Id) &&
@@ -1657,7 +1657,7 @@ static class MixerTests
                 MixerForm.RunHelper = runBefore;
                 MixerForm.UpdateAppDir = dirBefore;
                 Ui(delegate { form.ExitForUpdate = exitBefore; return 0; });
-                try { Directory.Delete(Path.Combine(Path.GetTempPath(), "BetterVolumeMixer-update"), true); } catch (Exception) { }
+                try { Directory.Delete(Path.Combine(Path.GetTempPath(), "BarkBarkVolumeMixer-update"), true); } catch (Exception) { }
             }
         }
     }

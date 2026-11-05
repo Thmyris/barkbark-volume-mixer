@@ -5,7 +5,7 @@ using BarkBark;
 using System.Drawing;
 using System.Windows.Forms;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     public sealed class UpdateDialog : Form
     {

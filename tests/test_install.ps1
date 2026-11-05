@@ -1,15 +1,15 @@
 # Tests install.ps1 and uninstall.ps1 without touching the system: the "Image File Execution
 # Options" roots and the startup ("Start with Windows") keys are scratch keys under
-# HKCU\Software\BetterVolumeMixerTest, and the install folder and data folder are under tests\out.
+# HKCU\Software\BarkBarkVolumeMixerTest, and the install folder and data folder are under tests\out.
 # Needs no admin rights.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $PSScriptRoot 'out\install'
-$scratch = 'HKCU:\Software\BetterVolumeMixerTest'
+$scratch = 'HKCU:\Software\BarkBarkVolumeMixerTest'
 $roots = @("$scratch\Native", "$scratch\Wow")
 $runKey = "$scratch\Run"
 $approvedKey = "$scratch\Approved"
-$dir = Join-Path $out 'Program Files\BetterVolumeMixer'
+$dir = Join-Path $out 'Program Files\BarkBarkVolumeMixer'
 $data = Join-Path $out 'data'
 $failures = 0
 
@@ -23,7 +23,7 @@ function Report([bool]$ok, [string]$what, [string]$detail) {
     "$tag install: $what  [$detail]"
 }
 function Debugger($r) { (Get-ItemProperty (Join-Path $r 'SndVol.exe') -Name Debugger -ErrorAction SilentlyContinue).Debugger }
-function StartupValue($key) { (Get-ItemProperty $key -Name BetterVolumeMixer -ErrorAction SilentlyContinue).BetterVolumeMixer }
+function StartupValue($key) { (Get-ItemProperty $key -Name BarkBarkVolumeMixer -ErrorAction SilentlyContinue).BarkBarkVolumeMixer }
 
 # Runs the installed exe on a hidden desktop (tests\HiddenDesktop.cs, built by build.ps1 -Tests)
 # and returns once its window is up. $null when HiddenDesktop.exe has not been built.
@@ -31,7 +31,7 @@ $hidden = Join-Path $root 'bin\HiddenDesktop.exe'
 function Start-Held($exe) {
     if (-not (Test-Path $hidden)) { return $null }
     $psi = New-Object Diagnostics.ProcessStartInfo $hidden, "hold 20 `"$exe`""
-    $psi.EnvironmentVariables['BETTERVOLUMEMIXER_DATA'] = $data
+    $psi.EnvironmentVariables['BARKBARKVOLUMEMIXER_DATA'] = $data
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
@@ -54,16 +54,16 @@ New-Item -ItemType Directory -Force $data | Out-Null
 Set-Content (Join-Path $data 'errors.log') 'test'
 
 try {
-    $exe = Join-Path $dir 'BetterVolumeMixer.exe'
+    $exe = Join-Path $dir 'BarkBarkVolumeMixer.exe'
     $startInstalled = "`"$exe`" /tray"
-    $startOther = '"C:\work\elsewhere\bin\BetterVolumeMixer.exe" /tray'
+    $startOther = '"C:\work\elsewhere\bin\BarkBarkVolumeMixer.exe" /tray'
     & (Join-Path $root 'install.ps1') @installArgs | Out-Null
     Report (Test-Path $exe) 'copies the exe' $exe
     foreach ($r in $roots) { Report ((Debugger $r) -eq "`"$exe`"") "sets the SndVol.exe Debugger value ($(Split-Path $r -Leaf))" (Debugger $r) }
     Report ($null -eq (StartupValue $runKey)) 'does not turn on "Start with Windows" by itself' "$(StartupValue $runKey)"
 
     # "Start with Windows" ticked in another copy (bin) now starts the installed one.
-    Set-ItemProperty $runKey -Name BetterVolumeMixer -Value $startOther
+    Set-ItemProperty $runKey -Name BarkBarkVolumeMixer -Value $startOther
     $held = Start-Held $exe
     & (Join-Path $root 'install.ps1') @installArgs | Out-Null
     Report ((Debugger $roots[0]) -eq "`"$exe`"") 'installing again works' (Debugger $roots[0])
@@ -81,7 +81,7 @@ try {
     # Uninstall: removes our value and key, the folder, the data, and the installed copy's startup
     # entry with Task Manager's switch for it; keeps a key with other values.
     Set-ItemProperty (Join-Path $roots[1] 'SndVol.exe') -Name OtherValue -Value 1
-    Set-ItemProperty $approvedKey -Name BetterVolumeMixer -Value ([byte[]](2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
+    Set-ItemProperty $approvedKey -Name BarkBarkVolumeMixer -Value ([byte[]](2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
     $held = Start-Held $exe
     & (Join-Path $root 'uninstall.ps1') @uninstallArgs | Out-Null
     Finish-Held $held 'uninstall makes the running copy exit cleanly before removing it'
@@ -94,7 +94,7 @@ try {
     # Uninstall leaves another program's redirect, and a startup entry for another copy, alone.
     New-Item -Force (Join-Path $roots[0] 'SndVol.exe') | Out-Null
     Set-ItemProperty (Join-Path $roots[0] 'SndVol.exe') -Name Debugger -Value 'C:\Other\other.exe'
-    Set-ItemProperty $runKey -Name BetterVolumeMixer -Value $startOther
+    Set-ItemProperty $runKey -Name BarkBarkVolumeMixer -Value $startOther
     & (Join-Path $root 'uninstall.ps1') @uninstallArgs | Out-Null
     Report ((Debugger $roots[0]) -eq 'C:\Other\other.exe') "uninstall leaves another program's redirect alone" (Debugger $roots[0])
     Report ((StartupValue $runKey) -eq $startOther) 'uninstall keeps "Start with Windows" that starts another copy' "$(StartupValue $runKey)"

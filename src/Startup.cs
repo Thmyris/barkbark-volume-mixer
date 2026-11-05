@@ -4,12 +4,12 @@
 using System;
 using Microsoft.Win32;
 
-namespace BetterMixer
+namespace BarkBarkMixer
 {
     public static class Startup
     {
         public const string HiddenArg = "/tray";
-        public const string ValueName = "BetterVolumeMixer";
+        public const string ValueName = "BarkBarkVolumeMixer";
         // Under HKEY_CURRENT_USER. The tests point these at scratch keys.
         public static string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public static string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
