@@ -4,7 +4,7 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
 
 ## Unreleased
 
-- Peak caps on the meters: a segment stays at the last peak, then slowly falls back down.
+- Peak caps on the meters: a segment marks the last peak and falls back down, slowly at first.
 
 ## 1.0
 

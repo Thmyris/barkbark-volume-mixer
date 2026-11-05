@@ -237,9 +237,9 @@ you disagree.
     still moves, in grey, so you can see it is making sound.
     - **Peak cap** (at your request, 2026-11-05, "like foobar2000"): one segment stays at the
       highest recent peak, in a lighter green (darker in the light theme; white-ish over a muted
-      app's grey). It holds for 0.5 s, then falls with gravity: slowly at first, a tenth of the
-      meter in its first 0.5 s of falling, the whole meter in about 2 s. A new peak lifts it at
-      once. It is worked out in `ChannelStrip.SetPeak`, once per 33 ms tick, so it costs nothing
+      app's grey). It starts falling at once (a 0.5 s hold felt too long, 2026-11-05), with
+      gravity: slowly at first, so it stays on its segment for about 0.2 s, less than a tenth of
+      the meter in its first 0.5 s, the whole meter in about 2 s. A new peak lifts it at once. It is worked out in `ChannelStrip.SetPeak`, once per 33 ms tick, so it costs nothing
       extra, and the meter is redrawn only when the bar or the cap moves to another segment.
 
 14. **Input.** Clicking the slider jumps to that level. The wheel moves the channel under the

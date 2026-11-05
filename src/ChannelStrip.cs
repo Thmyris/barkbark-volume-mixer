@@ -18,7 +18,7 @@ namespace BetterMixer
         const float MeterFallPerTick = 0.04f;
         // The peak cap: one segment left at the highest recent peak. It holds there, then falls
         // slowly and gathers speed, like the peak caps of old players' visualizations (foobar2000).
-        const int CapHoldTicks = 15;            // 0.5 s at the window's 33 ms tick
+        const int CapHoldTicks = 0;             // no hold: gravity's slow start is the only pause
         const float CapGravityPerTick = 0.0006f;   // its fall speed grows by this each tick
 
         Theme theme;
