@@ -1061,7 +1061,7 @@ static class MixerTests
                 PostMessage(target, WM_MOUSEWHEEL, new IntPtr(unchecked((int)0xFF880000)), LParam(at));   // one notch down
                 int v = Ui(delegate { return form.ScrollBar.Value; });
                 Check("scrolling", "one wheel notch down over the " + (where == "bar" ? "scroll bar" : "app row") + " scrolls one channel right",
-                    v == Ui(delegate { return form.Strips[0].Width; }), "scroll value " + v);
+                    v > 0 && v == OneChannelScroll(), "scroll value " + v + " of " + OneChannelScroll());
             }
 
             // Over a channel while the row scrolls: its name scrolls the row, its slider sets its level.
@@ -1078,7 +1078,7 @@ static class MixerTests
                 int v = Ui(delegate { return form.ScrollBar.Value; });
                 float level = Independent.Volume(pid);
                 Check("scrolling", "the wheel over a channel's name scrolls the row and leaves its level",
-                    v == Ui(delegate { return form.Strips[0].Width; }) && Near(level, 0.5f), "scroll value " + v + ", level " + level.ToString(CultureInfo.InvariantCulture));
+                    v > 0 && v == OneChannelScroll() && Near(level, 0.5f), "scroll value " + v + " of " + OneChannelScroll() + ", level " + level.ToString(CultureInfo.InvariantCulture));
 
                 Point slider = Ui(delegate { ChannelStrip s = StripOf(pid); return s.PointToScreen(s.SliderPoint(50)); });
                 bool zone = Ui(delegate { ChannelStrip s = StripOf(pid); return s.WheelSetsLevel(s.SliderPoint(50)); });
@@ -1153,6 +1153,13 @@ static class MixerTests
             "lit " + litRuns + " of " + (want - 1) + " expected below the cap, unlit " + unlitRuns + " of " + (segments - want) + ", " + segments + " segments, own unlit color " + v[4]);
         Check("meter", "a peak cap in a color of its own sits on top of the bar", v[5] == "True", "cap on top " + v[5]);
         TestPeakCap();
+    }
+
+    // How far one wheel notch scrolls the row from its start: one channel, unless the row ends sooner
+    // (how far it can scroll depends on how many real apps are playing).
+    static int OneChannelScroll()
+    {
+        return Ui(delegate { return Math.Min(form.Strips[0].Width, form.ScrollBar.Maximum - form.ScrollBar.LargeChange + 1); });
     }
 
     // The cap's movement, tick by tick (the window calls SetPeak once per 33 ms tick), on a strip
