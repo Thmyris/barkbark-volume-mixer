@@ -87,7 +87,7 @@ you disagree.
     README shows `docs\logo.png`. The tray used SndVol's speaker before.
 
 22. **Updates, like BBVideoCutter's** (at your request, 2026-11-03). The mixer looks up the latest
-    release of `Thmyris/better-volume-mixer` on GitHub a minute after it starts and then once a day
+    release of `Thmyris/barkbark-volume-mixer` on GitHub a minute after it starts and then once a day
     (checked hourly), while it runs, also in the tray; "Check for updates" in the tray menu looks
     at once. Nothing is installed unless you say so.
     - **The offer:** the daily check shows a tray notification and turns the tray item into "Update

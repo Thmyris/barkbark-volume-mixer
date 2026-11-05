@@ -2,7 +2,7 @@
 # assets). From one build:
 #   release\out\BarkBarkVolumeMixer-Portable.zip   a BarkBarkVolumeMixer folder with the app: unzip anywhere and run
 #   release\out\BarkBarkVolumeMixer-Setup.exe      the installer (Inno Setup 6, release\installer.iss)
-# then, when asked (or with -Publish), publishes both as GitHub release v<version> of Thmyris/better-volume-mixer,
+# then, when asked (or with -Publish), publishes both as GitHub release v<version> of Thmyris/barkbark-volume-mixer,
 # which the app's updater finds. The release notes are the version's "## <version>" section in
 # CHANGELOG.md. make_release.bat runs this by double-click.
 #
@@ -15,7 +15,7 @@ $App = @{
     Name           = 'BarkBark Volume Mixer'
     # The file names: BarkBarkVolumeMixer.exe, BarkBarkVolumeMixer-Setup.exe, BarkBarkVolumeMixer-Portable.zip.
     Short          = 'BarkBarkVolumeMixer'
-    Repo           = 'Thmyris/better-volume-mixer'
+    Repo           = 'Thmyris/barkbark-volume-mixer'
     # Where the version is written (relative to the project root), and a regex whose first group is it.
     VersionFile    = 'src\App.cs'
     VersionPattern = 'Version = "([^"]+)"'

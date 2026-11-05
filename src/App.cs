@@ -3,7 +3,7 @@
 // suite assets), with the GitHub repository and the short name of the release files.
 [assembly: System.Reflection.AssemblyMetadata("BarkBark.Name", BarkBarkMixer.App.Name)]
 [assembly: System.Reflection.AssemblyMetadata("BarkBark.Version", BarkBarkMixer.App.Version)]
-[assembly: System.Reflection.AssemblyMetadata("BarkBark.Repo", "Thmyris/better-volume-mixer")]
+[assembly: System.Reflection.AssemblyMetadata("BarkBark.Repo", "Thmyris/barkbark-volume-mixer")]
 [assembly: System.Reflection.AssemblyMetadata("BarkBark.Short", "BarkBarkVolumeMixer")]
 
 namespace BarkBarkMixer

@@ -99,7 +99,7 @@ apps come and go (until you resize it). Unexpected errors go to
 
 Download `BarkBarkVolumeMixer-Setup.exe` (installs to Program Files and makes Windows open this mixer
 for `sndvol`; asks for admin rights) or `BarkBarkVolumeMixer-Portable.zip` (unzip anywhere and run)
-from the [latest release](https://github.com/Thmyris/better-volume-mixer/releases/latest).
+from the [latest release](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest).
 
 To make one: raise `Version` in `src\App.cs`, add its section to `CHANGELOG.md`, commit and push,
 then double-click `release\make_release.bat`. It builds the exe, the portable zip and the
