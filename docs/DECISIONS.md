@@ -242,12 +242,10 @@ you disagree.
       the meter in its first 0.5 s, the whole meter in about 2 s. A new peak lifts it at once. It is worked out in `ChannelStrip.SetPeak`, once per 33 ms tick, so it costs nothing
       extra, and the meter is redrawn only when the bar or the cap moves to another segment.
 
-14. **Input.** Clicking the slider jumps to that level. The wheel moves the channel under the
-    pointer by 2 per notch, and touchpad half-notches add up. Shift+wheel, or the wheel over empty
-    space, scrolls the channels. While the channels scroll (more apps than fit; at your request,
-    2026-11-04) the wheel sets a level only on the slider itself (its track, thumb and meter);
-    over the rest of a channel (icon and name, on the left in rows and on top in columns; the
-    number; the mute button) it scrolls, since a full row has no empty space left. Keyboard: the arrows along a slider 1 (Up/Down in columns,
+14. **Input.** Clicking the slider jumps to that level. The wheel never sets a level (at your
+    request, 2026-11-05; it used to move the channel under the pointer by 2 per notch). Anywhere
+    over the apps, sliders included, it scrolls the channels when there are more than fit; over
+    the device's channel it does nothing. Keyboard: the arrows along a slider 1 (Up/Down in columns,
     Right/Left in rows), PageUp/PageDown 10, Home/End, M or Space to mute, the other two arrows to
     move between channels, Esc to close.
 

@@ -1,8 +1,7 @@
 /// One channel: icon, name, volume slider with a peak meter beside it, the level in percent, and
 // a mute button. Drawn as a column (the default) or as a row (Rows).
 //
-// Mouse: click or drag on the slider sets the level, the wheel moves it 2 per notch, the button
-// mutes. Keyboard (when focused): the arrows along the slider 1, PageUp/PageDown 10, Home 100,
+// Mouse: click or drag on the slider sets the level (the wheel does not), the button mutes. Keyboard (when focused): the arrows along the slider 1, PageUp/PageDown 10, Home 100,
 // End 0, Space or M mute; the other arrows move to the neighbouring channel.
 using System;
 using System.Drawing;
@@ -13,7 +12,6 @@ namespace BetterMixer
 {
     public sealed class ChannelStrip : Control
     {
-        public const int WheelStep = 2;
         const float MeterFloorDb = -60f;   // the meter's bottom; 0 dB is its top
         const float MeterFallPerTick = 0.04f;
         // The peak cap: one segment left at the highest recent peak. It holds there, then falls
@@ -33,7 +31,6 @@ namespace BetterMixer
         bool dragging, pressingMute, hoverMute, hover;
         bool levelLocked;
         bool rows;                          // the row-by-row look (see Rows)
-        int wheelRest;
         string fitTitle;                    // the title and width the word check below was made for
         int fitWidth;
         bool wordsFit;
@@ -345,17 +342,6 @@ namespace BetterMixer
             return along >= lo && along <= hi && Math.Abs(across - TrackAcross) <= half + Px(8);
         }
 
-        // Where the wheel sets the level while the app row scrolls (elsewhere it scrolls the row):
-        // the track with its thumb and the meter beside it, narrower than the slider's click area.
-        public bool WheelSetsLevel(Point p)
-        {
-            int lo = Math.Min(TrackStart, TrackEnd) - ThumbSize / 2, hi = Math.Max(TrackStart, TrackEnd) + ThumbSize / 2;
-            int along = rows ? p.X : p.Y, across = rows ? p.Y : p.X;
-            Rectangle m = MeterRect();
-            int near = TrackAcross - Px(12), far = (rows ? m.Bottom : m.Right) + Px(4);
-            return along >= lo && along <= hi && across >= near && across <= far;
-        }
-
         // ---- painting ----
 
         protected override void OnPaint(PaintEventArgs e)
@@ -639,23 +625,6 @@ namespace BetterMixer
             hoverMute = false;
             SetHoverHeader(false);
             Invalidate();
-        }
-
-        protected override void OnMouseWheel(MouseEventArgs e)
-        {
-            base.OnMouseWheel(e);
-            Wheel(e.Delta);
-        }
-
-        // Wheel deltas smaller than a notch (precision touchpads) add up until they make one.
-        public void Wheel(int delta)
-        {
-            if (!Enabled) return;
-            wheelRest += delta;
-            int notches = wheelRest / 120;
-            if (notches == 0) return;
-            wheelRest -= notches * 120;
-            UserSetPercent(percent + notches * WheelStep);
         }
 
         protected override bool IsInputKey(Keys keyData)

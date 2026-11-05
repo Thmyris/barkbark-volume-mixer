@@ -5,6 +5,7 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
 ## Unreleased
 
 - Peak caps on the meters: a segment marks the last peak and falls back down, slowly at first.
+- The mouse wheel no longer changes levels; it only scrolls the channels when they don't fit.
 
 ## 1.0
 
