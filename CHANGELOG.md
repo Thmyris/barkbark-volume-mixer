@@ -2,6 +2,10 @@
 
 Each version's section is its GitHub release's notes (release\make_release.bat takes them from here).
 
+## Unreleased
+
+- Peak caps on the meters: a segment stays at the last peak, then slowly falls back down.
+
 ## 1.0
 
 First release.

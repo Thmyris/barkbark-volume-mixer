@@ -16,6 +16,10 @@ namespace BetterMixer
         public const int WheelStep = 2;
         const float MeterFloorDb = -60f;   // the meter's bottom; 0 dB is its top
         const float MeterFallPerTick = 0.04f;
+        // The peak cap: one segment left at the highest recent peak. It holds there, then falls
+        // slowly and gathers speed, like the peak caps of old players' visualizations (foobar2000).
+        const int CapHoldTicks = 15;            // 0.5 s at the window's 33 ms tick
+        const float CapGravityPerTick = 0.0006f;   // its fall speed grows by this each tick
 
         Theme theme;
         readonly Font glyphFont = new Font("Segoe MDL2 Assets", 12f);
@@ -24,6 +28,8 @@ namespace BetterMixer
         int percent;
         bool muted;
         float shownPeak;                    // 0-1 on the meter's dB scale, with fall-off
+        float capPeak, capSpeed;            // the peak cap, on the same scale, and its fall speed
+        int capHold;                        // ticks left before the cap starts to fall
         bool dragging, pressingMute, hoverMute, hover;
         bool levelLocked;
         bool rows;                          // the row-by-row look (see Rows)
@@ -55,6 +61,7 @@ namespace BetterMixer
         public bool Dragging { get { return dragging; } }
         public string Title { get { return title; } }
         public float ShownPeak { get { return shownPeak; } }
+        public float CapPeak { get { return capPeak; } }
 
         public void SetTheme(Theme t) { theme = t; Invalidate(); }
 
@@ -107,16 +114,31 @@ namespace BetterMixer
                 v = Math.Max(0f, Math.Min(1f, 1f - db / MeterFloorDb));
             }
             float next = v >= shownPeak ? v : Math.Max(v, shownPeak - MeterFallPerTick);
-            if (Math.Abs(next - shownPeak) < 0.001f) return;
+            float cap = capPeak;
+            if (next >= cap)
+            {
+                cap = next;
+                capHold = CapHoldTicks;
+                capSpeed = 0f;
+            }
+            else if (capHold > 0) capHold--;
+            else
+            {
+                capSpeed += CapGravityPerTick;
+                cap = Math.Max(next, cap - capSpeed);
+            }
+            bool changed = Math.Abs(next - shownPeak) >= 0.001f || CapSegment(cap) != CapSegment(capPeak) || (cap == 0f) != (capPeak == 0f);
             shownPeak = next;
-            Invalidate(MeterRect());
+            capPeak = cap;
+            if (changed) Invalidate(MeterRect());
         }
 
         // Empties the meter at once, so a reopened window does not show an old level falling.
         public void ClearPeak()
         {
-            if (shownPeak == 0f) return;
-            shownPeak = 0f;
+            if (shownPeak == 0f && capPeak == 0f) return;
+            shownPeak = capPeak = capSpeed = 0f;
+            capHold = 0;
             Invalidate(MeterRect());
         }
 
@@ -227,6 +249,10 @@ namespace BetterMixer
         int SegmentGap { get { return Math.Max(1, Px(2)); } }
         public int MeterSegments { get { return Math.Max(1, (TrackLength + SegmentGap) / (SegmentHeight + SegmentGap)); } }
         public int LitSegments { get { return (int)Math.Round(MeterSegments * shownPeak); } }
+        // The segment the cap is drawn on (counted from the meter's start), -1 when there is none.
+        // It is never below the bar's top segment, since the cap never falls below the bar.
+        int CapSegment(float cap) { return cap <= 0f ? -1 : Math.Max(0, (int)Math.Round(MeterSegments * cap) - 1); }
+        public int CapSegmentShown { get { return CapSegment(capPeak); } }
 
         // The thumb's position along the slider for a level.
         int PosForPercent(int pct)
@@ -372,13 +398,15 @@ namespace BetterMixer
             using (SolidBrush b = new SolidBrush(fill)) FillRound(g, b, filled, tw / 2);
 
             Rectangle mr = MeterRect();
-            int lit = LitSegments, sh = SegmentHeight, pitch = sh + SegmentGap;
+            int lit = LitSegments, capAt = CapSegmentShown, sh = SegmentHeight, pitch = sh + SegmentGap;
             using (SolidBrush on = new SolidBrush(muted ? theme.SubText : theme.Meter))
+            using (SolidBrush capBrush = new SolidBrush(muted ? theme.Text : theme.MeterCap))
             using (SolidBrush off = new SolidBrush(theme.MeterOff))
                 for (int i = 0; i < MeterSegments; i++)
                 {
-                    if (rows) g.FillRectangle(i < lit ? on : off, mr.X + i * pitch, mr.Y, sh, mr.Height);
-                    else g.FillRectangle(i < lit ? on : off, mr.X, mr.Bottom - i * pitch - sh, mr.Width, sh);
+                    SolidBrush b = i == capAt ? capBrush : i < lit ? on : off;
+                    if (rows) g.FillRectangle(b, mr.X + i * pitch, mr.Y, sh, mr.Height);
+                    else g.FillRectangle(b, mr.X, mr.Bottom - i * pitch - sh, mr.Width, sh);
                 }
 
             using (GraphicsPath thumb = ThumbPath(SliderPoint(percent)))

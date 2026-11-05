@@ -235,6 +235,12 @@ you disagree.
     meter did not move when you lowered the slider. It now shows what the app sends on to the device,
     like the device's meter (which Windows measures after the app levels). A muted app's meter
     still moves, in grey, so you can see it is making sound.
+    - **Peak cap** (at your request, 2026-11-05, "like foobar2000"): one segment stays at the
+      highest recent peak, in a lighter green (darker in the light theme; white-ish over a muted
+      app's grey). It holds for 0.5 s, then falls with gravity: slowly at first, a tenth of the
+      meter in its first 0.5 s of falling, the whole meter in about 2 s. A new peak lifts it at
+      once. It is worked out in `ChannelStrip.SetPeak`, once per 33 ms tick, so it costs nothing
+      extra, and the meter is redrawn only when the bar or the cap moves to another segment.
 
 14. **Input.** Clicking the slider jumps to that level. The wheel moves the channel under the
     pointer by 2 per notch, and touchpad half-notches add up. Shift+wheel, or the wheel over empty
