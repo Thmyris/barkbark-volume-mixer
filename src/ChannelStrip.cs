@@ -14,6 +14,10 @@ namespace BarkBarkMixer
     {
         const float MeterFloorDb = -60f;   // the meter's bottom; 0 dB is its top
         const float MeterFallPerTick = 0.04f;
+        // The bar stays at a new peak for 50 ms before it falls. Updates come every 33 ms
+        // (MixerForm.TickMs), so it falls on the first one at least 50 ms after the peak (66 ms).
+        const int BarHoldMs = 50;
+        public const int BarHoldTicks = (BarHoldMs + MixerForm.TickMs - 1) / MixerForm.TickMs - 1;
         // The peak cap: one segment left at the highest recent peak. It holds there, then falls
         // slowly and gathers speed, like the peak caps of old players' visualizations (foobar2000).
         const int CapHoldTicks = 0;             // no hold: gravity's slow start is the only pause
@@ -26,6 +30,7 @@ namespace BarkBarkMixer
         int percent;
         bool muted;
         float shownPeak;                    // 0-1 on the meter's dB scale, with fall-off
+        int barHold;                        // ticks left before the bar starts to fall
         float capPeak, capSpeed;            // the peak cap, on the same scale, and its fall speed
         int capHold;                        // ticks left before the cap starts to fall
         bool dragging, pressingMute, hoverMute, hover;
@@ -110,7 +115,10 @@ namespace BarkBarkMixer
                 float db = 20f * (float)Math.Log10(peak);
                 v = Math.Max(0f, Math.Min(1f, 1f - db / MeterFloorDb));
             }
-            float next = v >= shownPeak ? v : Math.Max(v, shownPeak - MeterFallPerTick);
+            float next;
+            if (v >= shownPeak) { next = v; barHold = BarHoldTicks; }
+            else if (barHold > 0) { next = shownPeak; barHold--; }
+            else next = Math.Max(v, shownPeak - MeterFallPerTick);
             float cap = capPeak;
             if (next >= cap)
             {
@@ -135,7 +143,7 @@ namespace BarkBarkMixer
         {
             if (shownPeak == 0f && capPeak == 0f) return;
             shownPeak = capPeak = capSpeed = 0f;
-            capHold = 0;
+            capHold = barHold = 0;
             Invalidate(MeterRect());
         }
 

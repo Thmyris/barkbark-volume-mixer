@@ -232,7 +232,8 @@ you disagree.
 
 13. **Peak meters use a dB scale (-60 to 0 dB), not a linear one,** so quiet sound is visible.
     The meter is a column of small segments beside each slider, lit green from the bottom, that
-    rises at once and falls gradually. The unlit segments are a dim grey of their own. (At first it
+    rises at once and falls gradually, after staying at a new peak for 50 ms (at your request,
+    2026-11-08; with updates every 33 ms it starts falling 66 ms after the peak). The unlit segments are a dim grey of their own. (At first it
     was a plain grey bar like the slider track, and you asked why each channel had two sliders.)
     An app's meter is scaled by that app's level. The sound test found that Windows meters an app
     before its own level and mute (a -30 dB tone read -30 dB at level 100, at 50 and muted), so the

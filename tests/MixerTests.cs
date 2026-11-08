@@ -1227,11 +1227,12 @@ static class MixerTests
                 s.SetPeak(0.5f);
                 float top = s.CapPeak;
                 int topSegment = s.CapSegmentShown;
-                int ticks = 0, leftAt = -1;
+                int ticks = 0, leftAt = -1, barFellAt = -1;
                 while (ticks < 15)
                 {
                     s.SetPeak(0f); ticks++;
                     if (leftAt < 0 && s.CapSegmentShown < topSegment) leftAt = ticks;
+                    if (barFellAt < 0 && s.ShownPeak < top) barFellAt = ticks;
                 }
                 float drop = top - s.CapPeak;   // half a second after the peak
                 while (s.CapPeak > 0f && ticks < 1000) { s.SetPeak(0f); ticks++; }
@@ -1239,14 +1240,17 @@ static class MixerTests
                 float low = s.CapPeak;
                 s.SetPeak(1f);
                 float high = s.CapPeak;
-                return string.Format(CultureInfo.InvariantCulture, "{0} {1:0.000} {2} {3:0.000} {4:0.000} {5:0.000}", leftAt, drop, ticks, low, high, top);
+                return string.Format(CultureInfo.InvariantCulture, "{0} {1:0.000} {2} {3:0.000} {4:0.000} {5:0.000} {6}", leftAt, drop, ticks, low, high, top, barFellAt);
             }
         });
         string[] v = r.Split(' ');
         int leftTicks = int.Parse(v[0]);
         float fallen = float.Parse(v[1], CultureInfo.InvariantCulture);
         int emptyTicks = int.Parse(v[2]);
-        Check("meter", "the peak cap starts falling at once: it leaves the peak's segment within 0.25 s", leftTicks > 0 && leftTicks * 33 <= 250, leftTicks < 0 ? "still there after 0.5 s" : leftTicks * 33 + " ms");
+        int barFell = int.Parse(v[6]);
+        Check("meter", "the bar stays at a peak for 50 ms: it falls on the first update at least 50 ms later",
+            barFell > 0 && barFell * MixerForm.TickMs >= 50 && (barFell - 1) * MixerForm.TickMs < 50, barFell < 0 ? "never fell" : "fell after " + barFell * MixerForm.TickMs + " ms");
+        Check("meter", "the peak cap starts falling soon: it leaves the peak's segment within 0.3 s", leftTicks > 0 && leftTicks * 33 <= 300, leftTicks < 0 ? "still there after 0.5 s" : leftTicks * 33 + " ms");
         Check("meter", "falls slowly at first: less than a tenth of the meter in its first half second", fallen > 0.01f && fallen < 0.1f, v[1] + " of the meter");
         Check("meter", "and gathers speed, reaching the bottom within 2 s of a peak at 0.9 of the meter", Near(float.Parse(v[5], CultureInfo.InvariantCulture), 0.9f) && emptyTicks * 33 <= 2000, "peak " + v[5] + ", empty after " + emptyTicks * 33 + " ms");
         Check("meter", "a new peak lifts it at once", float.Parse(v[3], CultureInfo.InvariantCulture) > 0.7f && v[4] == "1.000", "after -12 dB " + v[3] + ", after 0 dB " + v[4]);

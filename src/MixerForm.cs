@@ -34,7 +34,7 @@ namespace BarkBarkMixer
         static readonly int TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
         static readonly int ProcessId = System.Diagnostics.Process.GetCurrentProcess().Id;
 
-        const int TickMs = 33;          // levels and meters, about 30 times a second
+        public const int TickMs = 33;          // levels and meters, about 30 times a second
         const int SessionEvery = 8;     // app list about 4 times a second
         const int DeviceEvery = 30;     // device list about once a second
         const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E;
