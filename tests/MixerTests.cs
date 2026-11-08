@@ -1161,7 +1161,51 @@ static class MixerTests
             segments >= 10 && litRuns == want - 1 && unlitRuns == segments - want && v[4] == "True",
             "lit " + litRuns + " of " + (want - 1) + " expected below the cap, unlit " + unlitRuns + " of " + (segments - want) + ", " + segments + " segments, own unlit color " + v[4]);
         Check("meter", "a peak cap in a color of its own sits on top of the bar", v[5] == "True", "cap on top " + v[5]);
+        TestMeterEdges();
         TestPeakCap();
+    }
+
+    // A meter update repaints only MeterRect, so nothing of the meter may be drawn outside it: an
+    // anti-aliased edge half a pixel out was left behind in green when its segment went dark.
+    // Checked in both looks on a full meter: the pixel row (or column) just outside each long side
+    // of the meter must be the same as the background two pixels further out.
+    static void TestMeterEdges()
+    {
+        string r = Ui(delegate
+        {
+            List<string> bad = new List<string>();
+            foreach (bool rowLook in new bool[] { false, true })
+                using (ChannelStrip s = new ChannelStrip(Theme.Current()))
+                {
+                    s.Rows = rowLook;
+                    s.Size = rowLook ? new Size(form.DeviceStrip.Width * 4, ChannelStrip.RowHeight()) : form.DeviceStrip.Size;
+                    s.SetPeak(1f);
+                    Rectangle m = s.MeterRect();
+                    using (Bitmap b = new Bitmap(s.Width, s.Height))
+                    {
+                        s.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
+                        int along = rowLook ? m.Width : m.Height;
+                        Point thumb = s.SliderPoint(s.Percent);   // the slider's thumb reaches past the meter's edge
+                        int thumbAt = rowLook ? thumb.X - m.X : thumb.Y - m.Y, skip = 30 * form.DeviceDpi / 96;
+                        for (int i = 0; i < along; i++)
+                        {
+                            if (Math.Abs(i - thumbAt) < skip) continue;
+                            Point[] pairs = rowLook
+                                ? new Point[] { new Point(m.X + i, m.Y - 1), new Point(m.X + i, m.Y - 3), new Point(m.X + i, m.Bottom), new Point(m.X + i, m.Bottom + 2) }
+                                : new Point[] { new Point(m.X - 1, m.Y + i), new Point(m.X - 3, m.Y + i), new Point(m.Right, m.Y + i), new Point(m.Right + 2, m.Y + i) };
+                            for (int k = 0; k < 4; k += 2)
+                                if (b.GetPixel(pairs[k].X, pairs[k].Y) != b.GetPixel(pairs[k + 1].X, pairs[k + 1].Y))
+                                {
+                                    bad.Add((rowLook ? "rows" : "columns") + " at " + pairs[k].X + "," + pairs[k].Y);
+                                    break;
+                                }
+                            if (bad.Count > 0 && bad[bad.Count - 1].StartsWith(rowLook ? "rows" : "columns")) break;
+                        }
+                    }
+                }
+            return bad.Count == 0 ? "clean" : string.Join("; ", bad.ToArray());
+        });
+        Check("meter", "nothing of the meter is drawn outside the area a meter update repaints, in either look", r == "clean", r);
     }
 
     // How far one wheel notch scrolls the row from its start: one channel, unless the row ends sooner

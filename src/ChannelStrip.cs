@@ -383,8 +383,12 @@ namespace BarkBarkMixer
             using (SolidBrush b = new SolidBrush(theme.Track)) FillRound(g, b, track, tw / 2);
             using (SolidBrush b = new SolidBrush(fill)) FillRound(g, b, filled, tw / 2);
 
+            // The segments are drawn crisp: anti-aliased, their edges would spill half a pixel outside
+            // MeterRect, which is all a meter update repaints, and a segment going dark would leave
+            // a slit of its old color there.
             Rectangle mr = MeterRect();
             int lit = LitSegments, capAt = CapSegmentShown, sh = SegmentHeight, pitch = sh + SegmentGap;
+            g.SmoothingMode = SmoothingMode.None;
             using (SolidBrush on = new SolidBrush(muted ? theme.SubText : theme.Meter))
             using (SolidBrush capBrush = new SolidBrush(muted ? theme.Text : theme.MeterCap))
             using (SolidBrush off = new SolidBrush(theme.MeterOff))
@@ -394,6 +398,7 @@ namespace BarkBarkMixer
                     if (rows) g.FillRectangle(b, mr.X + i * pitch, mr.Y, sh, mr.Height);
                     else g.FillRectangle(b, mr.X, mr.Bottom - i * pitch - sh, mr.Width, sh);
                 }
+            g.SmoothingMode = SmoothingMode.AntiAlias;
 
             using (GraphicsPath thumb = ThumbPath(SliderPoint(percent)))
             {
