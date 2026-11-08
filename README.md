@@ -4,6 +4,14 @@ A replacement for the Windows 10 Volume Mixer (`SndVol.exe`). Same job, same pla
 without the stale sliders, the missing apps and the sliders that move when you touch another.
 `tests\run_tests.ps1` leaves pictures of the window in `tests\out\`.
 
+The columns look:
+
+<img src="docs/screenshots/columns.png" width="866" alt="The mixer in the columns look: device tiles on top, then the device's slider and one column per app">
+
+The rows look, one line per app:
+
+<img src="docs/screenshots/rows.png" width="479" alt="The mixer in the rows look: one line per app with a horizontal slider and meter">
+
 ## What it does
 
 - A row of output devices across the top: click one to make it the Windows default and see its
