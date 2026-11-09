@@ -42,7 +42,8 @@ Mouse: click or drag a slider. The wheel never changes a level; when there are m
 fit, it scrolls the channels from anywhere over them.
 Right-click an app's channel to rename it (kept across restarts and app updates), go back to its
 original name, or hide it. While anything is hidden, an eye button at the top right shows the hidden
-apps and devices, dimmed, with "Show" in their menus.
+apps and devices, dimmed, with "Show" in their menus. While a channel has a name of yours, a tag
+button beside it shows the original names until you click it again.
 Drag an app by its icon or name to move it, or use "Move left" / "Move right" in its menu ("up" /
 "down" in the rows look). The order is kept, also for apps that start again later.
 Double-click an app's channel (not its slider or mute button) to bring its window to the front,
@@ -151,7 +152,7 @@ making a running copy exit. Pictures of the window and the tray menu land in `te
 | `src\AppInfo.cs` | app names, icons (exe, resource, Store package logo), process liveness |
 | `src\ChannelStrip.cs` | one channel: owner-drawn slider, meter, mute button, input |
 | `src\MixerForm.cs` | the window, its two looks and its tray icon |
-| `src\TopBar.cs` | the device tiles and the look button |
+| `src\TopBar.cs` | the device tiles and the top bar's buttons |
 | `src\Startup.cs` | "Start with Windows": the startup entry and Task Manager's switch for it |
 | `src\Theme.cs` | dark/light colors, accent, dark title bar and controls |
 | `tools\make_icon.py` | draws `assets\app.ico` and `docs\logo.png` (needs Pillow and the BarkBark suite assets) |

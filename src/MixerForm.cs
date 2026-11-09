@@ -58,6 +58,8 @@ namespace BarkBarkMixer
         readonly List<DeviceTile> tiles = new List<DeviceTile>();   // one per output device, in the list's order
         readonly LookButton lookButton;
         readonly HiddenButton hiddenButton;
+        readonly NamesButton namesButton;
+        bool eyeShown, namesShown;   // whether those two buttons are in the top bar
         readonly Panel body = new Panel();
         readonly Panel deviceCol = new Panel();
         readonly Label deviceHeader = new Label();
@@ -96,6 +98,7 @@ namespace BarkBarkMixer
             deviceStrip = new ChannelStrip(theme);
             lookButton = new LookButton(theme);
             hiddenButton = new HiddenButton(theme);
+            namesButton = new NamesButton(theme);
             rowsLook = Settings.LoadRows();
 
             SuspendLayout();
@@ -115,6 +118,10 @@ namespace BarkBarkMixer
             hiddenButton.TabIndex = 99;
             hiddenButton.Click += delegate { SetShowHidden(!showHidden); };
             topBar.Controls.Add(hiddenButton);
+            namesButton.Visible = false;
+            namesButton.TabIndex = 98;
+            namesButton.Click += delegate { SetShowOriginalNames(!showOriginal); };
+            topBar.Controls.Add(namesButton);
             topBar.Dock = DockStyle.Top;
             topBar.TabIndex = 0;
             topBar.Resize += delegate { LayoutTopBar(); };
@@ -201,6 +208,9 @@ namespace BarkBarkMixer
         internal ChannelStrip DeviceStrip { get { return deviceStrip; } }
         internal List<DeviceTile> DeviceTiles { get { return new List<DeviceTile>(tiles); } }
         internal LookButton LookSwitch { get { return lookButton; } }
+        internal NamesButton NamesSwitch { get { return namesButton; } }
+        internal bool NamesSwitchShown { get { return namesShown; } }
+        internal bool EyeShown { get { return eyeShown; } }
         internal bool RowsLook { get { return rowsLook; } }
         internal VScrollBar RowScrollBar { get { return vbar; } }
         internal List<ChannelStrip> Strips { get { return new List<ChannelStrip>(order); } }
@@ -330,6 +340,7 @@ namespace BarkBarkMixer
             foreach (DeviceTile t in tiles) t.SetTheme(theme);
             lookButton.SetTheme(theme);
             hiddenButton.SetTheme(theme);
+            namesButton.SetTheme(theme);
             trayMenu.Renderer = theme.MenuRenderer();
             foreach (ToolStripItem i in trayMenu.Items) i.ForeColor = theme.Text;
             foreach (ContextMenuStrip m in menus) ColorMenu(m);
@@ -395,17 +406,19 @@ namespace BarkBarkMixer
                 t.SetBounds(x, y, ts.Width, ts.Height);
                 x += ts.Width + Px(4);
             }
-            int eye = hiddenButton.Visible ? hiddenButton.Width + Px(4) : 0;
-            lookButton.Location = new Point(Math.Max(x + Px(8) + eye, topBar.ClientSize.Width - Px(8) - lookButton.Width),
+            int extra = (eyeShown ? hiddenButton.Width + Px(4) : 0) + (namesShown ? namesButton.Width + Px(4) : 0);
+            lookButton.Location = new Point(Math.Max(x + Px(8) + extra, topBar.ClientSize.Width - Px(8) - lookButton.Width),
                                             (topBar.Height - lookButton.Height) / 2);
-            hiddenButton.Location = new Point(lookButton.Left - Px(4) - hiddenButton.Width, lookButton.Top);
+            int bx = lookButton.Left;
+            if (eyeShown) { bx -= Px(4) + hiddenButton.Width; hiddenButton.Location = new Point(bx, lookButton.Top); }
+            if (namesShown) { bx -= Px(4) + namesButton.Width; namesButton.Location = new Point(bx, lookButton.Top); }
         }
 
-        // The width the top bar needs: every device tile and the look button.
+        // The width the top bar needs: every device tile and the buttons.
         int TopBarWidth()
         {
             return Px(8) + tiles.Count * (DeviceTile.TileSize().Width + Px(4)) + Px(8) + lookButton.Width + Px(8) +
-                   (hiddenButton.Visible ? hiddenButton.Width + Px(4) : 0);
+                   (eyeShown ? hiddenButton.Width + Px(4) : 0) + (namesShown ? namesButton.Width + Px(4) : 0);
         }
 
         void PaintSeparator(object sender, PaintEventArgs e)
@@ -894,11 +907,40 @@ namespace BarkBarkMixer
             if (!any && showHidden) SetShowHidden(false);
             hiddenButton.On = showHidden;
             SetTip(hiddenButton, hiddenButton.Tip);
-            if (hiddenButton.Visible != any)
+            if (eyeShown != any)
             {
-                hiddenButton.Visible = any;
+                eyeShown = hiddenButton.Visible = any;
                 LayoutTopBar();
             }
+        }
+
+        // ---- original names ----
+        // The tag button, there while a channel shown has a name you gave it, shows every channel
+        // under its original name until it is pressed again. Nothing is renamed by it.
+
+        bool showOriginal;   // the tag button is on
+        internal bool ShowingOriginalNames { get { return showOriginal; } }
+
+        // anyRenamed: a channel shown has a name of yours. The button turns itself off when none has.
+        void UpdateNamesButton(bool anyRenamed)
+        {
+            if (!anyRenamed && showOriginal) SetShowOriginalNames(false);
+            namesButton.On = showOriginal;
+            SetTip(namesButton, namesButton.Tip);
+            if (namesShown != anyRenamed)
+            {
+                namesShown = namesButton.Visible = anyRenamed;
+                LayoutTopBar();
+            }
+        }
+
+        internal void SetShowOriginalNames(bool on)
+        {
+            if (on == showOriginal) return;
+            showOriginal = on;
+            namesButton.On = on;
+            SetTip(namesButton, namesButton.Tip);
+            SyncStrips();
         }
 
         internal void SetShowHidden(bool on)
@@ -1181,6 +1223,7 @@ namespace BarkBarkMixer
             int iconSize = ChannelStrip.IconSize();
             HashSet<string> live = new HashSet<string>();
             List<ChannelStrip> next = new List<ChannelStrip>();
+            bool anyRenamed = false;
             foreach (AppGroup g in mixer.Groups)
             {
                 if (g.Hidden && !showHidden) continue;
@@ -1191,7 +1234,8 @@ namespace BarkBarkMixer
                     s = NewStrip(g.Key);
                     strips[g.Key] = s;
                 }
-                s.SetTitle(g.Name);
+                anyRenamed |= g.Name != g.Original;
+                s.SetTitle(showOriginal ? g.Original : g.Name);
                 if (s.ContextMenuStrip == null) s.ContextMenuStrip = ChannelMenu(s, g.IsSystem);
                 ToolStripItem reset = s.ContextMenuStrip.Items["original"];
                 if (reset != null) reset.Enabled = g.Name != g.Original;
@@ -1217,6 +1261,7 @@ namespace BarkBarkMixer
             }
 
             UpdateHiddenButton();   // a hidden app may have come or gone
+            UpdateNamesButton(anyRenamed);
             UpdateMoveItems(next);
 
             bool changed = next.Count != order.Count;

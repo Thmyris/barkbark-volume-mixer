@@ -128,6 +128,7 @@ static class MixerTests
             Step("reorder", TestReorder);
             Step("open app", TestOpenApp);
             Step("rename", TestRename);
+            Step("original names", TestOriginalNames);
             Step("updates", TestUpdates);
             Step("snapshot", TestSnapshot);
             Step("tray", TestTray);
@@ -1633,6 +1634,47 @@ static class MixerTests
         Ui(delegate { form.RenameChannel(StripOf(sounds), null); return 0; });
         StopProbe("NS");
         StopProbe("NP");
+    }
+
+    // The tag button: there while a channel has a name you gave it; it shows the original names
+    // until pressed again, and renames nothing.
+    static void TestOriginalNames()
+    {
+        int a = StartProbe("ON", "BVM Original Probe", Guid.Empty);
+        long ms;
+        WaitUntil(delegate { return StripOf(a) != null; }, 2000, out ms);
+        // Whether a channel other than the probe has a name of yours (the test copy keeps none, but be sure).
+        Func<bool> othersRenamed = delegate
+        {
+            return Ui(delegate
+            {
+                foreach (AppGroup g in form.Mixer.Groups)
+                    if ((!g.Hidden || form.ShowingHidden) && g.Name != g.Original && !g.Name.StartsWith("BVM Nick")) return true;
+                return false;
+            });
+        };
+        bool others = othersRenamed();
+        Ui(delegate { form.RenameChannel(StripOf(a), "BVM Nickname"); return 0; });
+        string shown = Ui(delegate { return form.NamesSwitchShown + " " + form.NamesSwitch.Visible + " " + StripOf(a).Title; });
+        Check("original names", "a renamed channel brings the tag button", shown == "True True BVM Nickname", shown);
+
+        string on = Ui(delegate { form.NamesSwitch.PerformClick(); return form.NamesSwitch.On + " " + StripOf(a).Title + " " + form.NamesSwitch.Tip; });
+        string kept = Settings.Get("name.BVM Original Probe|");
+        Check("original names", "pressed, it shows the original name and keeps yours saved",
+            on == "True BVM Original Probe Show your names" && kept == "BVM Nickname", on + ", saved '" + kept + "'");
+
+        string off = Ui(delegate { form.NamesSwitch.PerformClick(); return form.NamesSwitch.On + " " + StripOf(a).Title; });
+        Check("original names", "pressed again, your name is back", off == "False BVM Nickname", off);
+
+        // On, then the probe's name of yours goes: with no other name of yours the button goes
+        // and turns itself off; with one, it stays as it was.
+        Ui(delegate { form.NamesSwitch.PerformClick(); form.RenameChannel(StripOf(a), null); return 0; });
+        string gone = Ui(delegate { return form.NamesSwitchShown + " " + form.ShowingOriginalNames + " " + StripOf(a).Title; });
+        string want = others ? "True True BVM Original Probe" : "False False BVM Original Probe";
+        Check("original names", others ? "another channel still has a name of yours, so the button stays on"
+                                       : "with no name of yours left, the button goes and is off", gone == want, gone);
+        Ui(delegate { form.SetShowOriginalNames(false); return 0; });
+        StopProbe("ON");
     }
 
     // Updates, against a stand-in for GitHub on 127.0.0.1 (FakeGitHub) that acts like the private

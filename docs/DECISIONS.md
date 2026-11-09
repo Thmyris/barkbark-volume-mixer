@@ -316,6 +316,11 @@ you disagree.
       device is hidden. Clicking it shows the hidden ones, dimmed, with "Show" in their menus in
       place of "Hide"; clicking it again hides them. "Show" brings one back for good; with nothing
       hidden left, the button goes. It replaced the device menu's "Show hidden devices" list.
+    - **The tag button** (at your request, 2026-11-10), next to the eye button, works the same
+      way for names: it is there only while a channel shown has a name you gave it. Clicking it
+      shows every channel under its original name; clicking it again shows your names. It renames
+      nothing, and turns itself off when no name of yours is left. It is not saved: the mixer
+      always starts with your names.
     - **Reordering apps** (at your request, 2026-11-03): drag a channel by its icon or name (the
       slider still sets the level), and an accent bar shows where it will land; or use "Move
       left/right" ("Move up/down" in the rows look) in its menu. The order is kept in
@@ -414,6 +419,7 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - the window's size following the apps (one channel wider per app, around its centre), and the
   device's slider lining up with the apps' (with and without the scroll bar), and no slider
   moving when the scroll bar comes or goes, in either look;
+- the tag button for original names;
 - the right-click menus: each item's command (recorded, not run, in the window tests), and the real
   Properties dialog opening on the hidden desktop (`tests\out\snapshot-properties.png`), closed
   again without changes;

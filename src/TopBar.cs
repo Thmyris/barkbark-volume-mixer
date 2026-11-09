@@ -1,5 +1,6 @@
 // The controls along the top of the window: one tile per output device (click to show that
-// device), and the button that switches between the column look and the row look.
+// device), and the buttons: original names,
+// hidden items, and the one that switches between the column look and the row look.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -121,36 +122,26 @@ namespace BarkBarkMixer
         }
     }
 
-    // Shows the hidden apps and devices (dimmed, so they can be shown again) or hides them again.
-    // An eye: crossed out while they are hidden, open while they show. Only there when something
-    // is hidden.
-    public sealed class HiddenButton : Control
+    // A square button in the top bar, drawn by the subclass. Space or Enter presses it.
+    public abstract class TopButton : Control
     {
-        Theme theme;
-        bool on, hover;
+        protected Theme theme;
+        protected bool hover;
 
-        public HiddenButton(Theme theme)
+        protected TopButton(Theme theme, AccessibleRole role)
         {
             this.theme = theme;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardClick, true);
             TabStop = true;
-            AccessibleRole = AccessibleRole.CheckButton;
-            int s = (int)Math.Round(36 * Dpi.Scale);
+            AccessibleRole = role;
+            int s = Px(36);
             Size = new Size(s, s);
-            AccessibleName = Tip;
         }
 
-        static int Px(float v) { return (int)Math.Round(v * Dpi.Scale); }
+        protected static int Px(float v) { return (int)Math.Round(v * Dpi.Scale); }
 
-        // True while the hidden ones show.
-        public bool On
-        {
-            get { return on; }
-            set { if (value == on) return; on = value; AccessibleName = Tip; Invalidate(); }
-        }
-
-        public string Tip { get { return on ? "Hide them again" : "Show hidden apps and devices"; } }
+        public abstract string Tip { get; }
 
         public void SetTheme(Theme t) { theme = t; Invalidate(); }
         public void PerformClick() { OnClick(EventArgs.Empty); }
@@ -166,11 +157,49 @@ namespace BarkBarkMixer
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
+        protected void DrawFocus(Graphics g)
+        {
+            if (Focused && ShowFocusCues)
+                using (Pen p = new Pen(theme.Focus, 1f) { DashStyle = DashStyle.Dot }) g.DrawRectangle(p, 1, 1, Width - 3, Height - 3);
+        }
+    }
+
+    // A top bar button that stays pressed while its mode is on.
+    public abstract class ToggleButton : TopButton
+    {
+        bool on;
+
+        protected ToggleButton(Theme theme) : base(theme, AccessibleRole.CheckButton) { }
+
+        public bool On
+        {
+            get { return on; }
+            set { if (value == on) return; on = value; AccessibleName = Tip; Invalidate(); }
+        }
+
+        protected abstract void DrawPicture(Graphics g);
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.Clear(hover || Focused || on ? theme.Hover : theme.Back);
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            DrawPicture(g);
+            DrawFocus(g);
+        }
+    }
+
+    // Shows the hidden apps and devices (dimmed, so they can be shown again) or hides them again.
+    // An eye: crossed out while they are hidden, open while they show. Only there when something
+    // is hidden.
+    public sealed class HiddenButton : ToggleButton
+    {
+        public HiddenButton(Theme theme) : base(theme) { AccessibleName = Tip; }
+
+        public override string Tip { get { return On ? "Hide them again" : "Show hidden apps and devices"; } }
+
+        protected override void DrawPicture(Graphics g)
+        {
             float cx = Width / 2f, cy = Height / 2f, w = Px(22), h = Px(13);
             using (Pen p = new Pen(theme.Text, Math.Max(1.5f, Px(2))))
             using (GraphicsPath eye = new GraphicsPath())
@@ -181,58 +210,61 @@ namespace BarkBarkMixer
                 g.DrawPath(p, eye);
                 float r = Px(3.5f);
                 using (SolidBrush b = new SolidBrush(theme.Text)) g.FillEllipse(b, cx - r, cy - r, 2 * r, 2 * r);
-                if (!on) g.DrawLine(p, cx - w / 2 + Px(1), cy + h / 2 + Px(2), cx + w / 2 - Px(1), cy - h / 2 - Px(2));
+                if (!On) g.DrawLine(p, cx - w / 2 + Px(1), cy + h / 2 + Px(2), cx + w / 2 - Px(1), cy - h / 2 - Px(2));
             }
-            if (Focused && ShowFocusCues)
-                using (Pen p = new Pen(theme.Focus, 1f) { DashStyle = DashStyle.Dot }) g.DrawRectangle(p, 1, 1, Width - 3, Height - 3);
+        }
+    }
+
+    // Shows the apps' original names in place of the names you gave them, or your names again.
+    // A name tag: an outline while your names show, filled while the original ones do. Only there
+    // when a channel has a name of yours.
+    public sealed class NamesButton : ToggleButton
+    {
+        public NamesButton(Theme theme) : base(theme) { AccessibleName = Tip; }
+
+        public override string Tip { get { return On ? "Show your names" : "Show original names"; } }
+
+        protected override void DrawPicture(Graphics g)
+        {
+            float cx = Width / 2f, cy = Height / 2f, w = Px(22), h = Px(13);
+            float x0 = cx - w / 2, x1 = cx + w / 2, tip = h / 2;
+            using (GraphicsPath tag = new GraphicsPath())
+            using (Pen p = new Pen(theme.Text, Math.Max(1.5f, Px(2))) { LineJoin = LineJoin.Round })
+            {
+                // A luggage tag: pointed on the left, with a hole near the point.
+                tag.AddPolygon(new PointF[] {
+                    new PointF(x0, cy), new PointF(x0 + tip, cy - h / 2), new PointF(x1, cy - h / 2),
+                    new PointF(x1, cy + h / 2), new PointF(x0 + tip, cy + h / 2) });
+                float r = Px(2f), hx = x0 + tip + Px(1);
+                if (On)
+                {
+                    using (SolidBrush b = new SolidBrush(theme.Text)) g.FillPath(b, tag);
+                    using (SolidBrush b = new SolidBrush(theme.Hover)) g.FillEllipse(b, hx - r, cy - r, 2 * r, 2 * r);
+                }
+                else
+                {
+                    g.DrawPath(p, tag);
+                    using (SolidBrush b = new SolidBrush(theme.Text)) g.FillEllipse(b, hx - r, cy - r, 2 * r, 2 * r);
+                }
+            }
         }
     }
 
     // Switches the look. It shows a small picture of the other look: three rows, or three columns.
-    public sealed class LookButton : Control
+    public sealed class LookButton : TopButton
     {
-        Theme theme;
-        bool rows, hover;
+        bool rows;
 
-        public LookButton(Theme theme)
-        {
-            this.theme = theme;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                     ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardClick, true);
-            TabStop = true;
-            AccessibleRole = AccessibleRole.PushButton;
-            int s = (int)Math.Round(36 * Dpi.Scale);
-            Size = new Size(s, s);
-            UpdateName();
-        }
-
-        static int Px(float v) { return (int)Math.Round(v * Dpi.Scale); }
+        public LookButton(Theme theme) : base(theme, AccessibleRole.PushButton) { AccessibleName = Tip; }
 
         // The look now shown; the picture is of the other one.
         public bool RowsShown
         {
             get { return rows; }
-            set { if (value == rows) return; rows = value; UpdateName(); Invalidate(); }
+            set { if (value == rows) return; rows = value; AccessibleName = Tip; Invalidate(); }
         }
 
-        public string Tip { get { return rows ? "Show as columns" : "Show as rows"; } }
-
-        void UpdateName() { AccessibleName = Tip; }
-
-        public void PerformClick() { OnClick(EventArgs.Empty); }
-
-        public void SetTheme(Theme t) { theme = t; Invalidate(); }
-
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            base.OnKeyDown(e);
-            if (e.Modifiers == Keys.None && (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)) { OnClick(EventArgs.Empty); e.Handled = true; }
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
-        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
-        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+        public override string Tip { get { return rows ? "Show as columns" : "Show as rows"; } }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -245,8 +277,8 @@ namespace BarkBarkMixer
                     if (rows) g.FillRectangle(b, x0 + i * (bar + gap), y0, bar, box);   // columns picture
                     else g.FillRectangle(b, x0, y0 + i * (bar + gap), box, bar);       // rows picture
                 }
-            if (Focused && ShowFocusCues)
-                using (Pen p = new Pen(theme.Focus, 1f) { DashStyle = DashStyle.Dot }) g.DrawRectangle(p, 1, 1, Width - 3, Height - 3);
+            DrawFocus(g);
         }
     }
+
 }
