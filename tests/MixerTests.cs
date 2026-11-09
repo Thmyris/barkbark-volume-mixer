@@ -118,6 +118,7 @@ static class MixerTests
             Step("window size", TestWindowFits);
             Step("scrolling", TestScrolling);
             Step("rows look", TestRowsLook);
+            Step("scroll bar", TestBarMovesNothing);
             Step("latency", TestLatency);
             Step("meter", TestMeter);
             Step("sound", TestSound);
@@ -860,9 +861,18 @@ static class MixerTests
     // window's centre.
     static void TestWindowFits()
     {
-        // The apps already playing are hidden first (in the test copy's settings), so the window
-        // starts below the limit whatever is running.
-        List<string> hidden = Ui(delegate
+        // The apps already playing are hidden first, so the window starts below the limit whatever is running.
+        List<string> hidden = HideRunningApps();
+        try { FitAcrossTheLimit(); }
+        finally { ShowAgain(hidden); }
+        Info("window size: hid " + hidden.Count + " running apps for the test, then showed them again");
+    }
+
+    // Hides every app playing on this PC (in the test copy's settings), so a test knows which
+    // channels there are. Returns the keys for ShowAgain.
+    static List<string> HideRunningApps()
+    {
+        return Ui(delegate
         {
             List<string> keys = new List<string>();
             foreach (AppGroup g in form.Mixer.Groups)
@@ -875,17 +885,70 @@ static class MixerTests
             form.PollNow();
             return keys;
         });
-        try { FitAcrossTheLimit(); }
+    }
+
+    static void ShowAgain(List<string> keys)
+    {
+        Ui(delegate
+        {
+            foreach (string key in keys) Settings.Remove(key);
+            form.PollNow();
+            return 0;
+        });
+    }
+
+    // The room for the scroll bar is kept whether it shows or not, so in either look nothing
+    // moves when the bar comes or goes: the window is made big enough for every channel, then
+    // small enough for one, and the sliders' ends must be where they were.
+    static void TestBarMovesNothing()
+    {
+        List<string> hidden = HideRunningApps();
+        Size before = Ui(delegate { return form.Size; });
+        long ms;
+        try
+        {
+            int a = StartProbe("B1", "BVM Bar Probe 1", Guid.Empty), b = StartProbe("B2", "BVM Bar Probe 2", Guid.Empty);
+            WaitUntil(delegate { return StripOf(a) != null && StripOf(b) != null; }, 2000, out ms);
+            foreach (bool rows in new bool[] { false, true })
+            {
+                string r = Ui(delegate
+                {
+                    form.SetLook(rows);
+                    ScrollBar bar = rows ? (ScrollBar)form.RowScrollBar : form.ScrollBar;
+                    int n = form.Strips.Count;
+                    if (rows) form.Height = form.MinimumSize.Height + n * ChannelStrip.RowHeight();
+                    else form.Width = form.MinimumSize.Width + n * form.Strips[0].Width;
+                    string without = SliderPoints();
+                    bool shownBefore = bar.Visible;
+                    if (rows) form.Height = form.MinimumSize.Height;
+                    else form.Width = form.MinimumSize.Width;
+                    return shownBefore + " " + bar.Visible + " | " + without + " | " + SliderPoints();
+                });
+                string[] p = r.Split('|');
+                Check("scroll bar", "in the " + (rows ? "rows" : "columns") + " look, no slider moves when the scroll bar shows",
+                    p[0].Trim() == "False True" && p[1].Trim() == p[2].Trim(), "bar before, after | device and first app's slider ends without | with: " + r);
+            }
+        }
         finally
         {
-            Ui(delegate
-            {
-                foreach (string key in hidden) Settings.Remove(key);
-                form.PollNow();
-                return 0;
-            });
+            Ui(delegate { form.SetLook(false); form.Size = before; return 0; });
+            StopProbe("B1");
+            StopProbe("B2");
+            ShowAgain(hidden);
         }
-        Info("window size: hid " + hidden.Count + " running apps for the test, then showed them again");
+    }
+
+    // Both ends of the device's slider and the first app's, in the window. Call on the UI thread.
+    static string SliderPoints()
+    {
+        List<string> parts = new List<string>();
+        foreach (ChannelStrip s in new ChannelStrip[] { form.DeviceStrip, form.Strips[0] })
+            foreach (int pct in new int[] { 0, 100 })
+            {
+                Point pt = form.PointToClient(s.PointToScreen(s.SliderPoint(pct)));
+                parts.Add(pt.X + "," + pt.Y);
+            }
+        return string.Join(" ", parts.ToArray());
     }
 
     static void FitAcrossTheLimit()
@@ -897,7 +960,7 @@ static class MixerTests
         int max = MixerForm.FittedChannels;
         // Probes are added one by one until there is one channel more than the window fits. Each
         // one below the limit widens the window by a channel; past it, the width stays and a scroll
-        // bar shows, with the window taller by the bar so the channels keep their height.
+        // bar shows in the room kept for it, so the channels keep their height.
         List<string> tags = new List<string>();
         Rectangle last = before;
         string widen = "", past = "";

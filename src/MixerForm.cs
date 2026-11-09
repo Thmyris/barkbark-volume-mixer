@@ -265,7 +265,7 @@ namespace BarkBarkMixer
         int Px(float v) { return (int)Math.Round(v * S); }
         int StripWidth { get { return Px(92); } }
 
-        int ColumnsHeight { get { return Px(506); } }   // the window's height in the column look
+        int ColumnsHeight { get { return Px(506); } }   // the column look's window height, less the scroll bar's room
 
         void ApplySizes()
         {
@@ -458,17 +458,16 @@ namespace BarkBarkMixer
             {
                 int content = topBar.Height + deviceCol.Height + separator.Height + appsHeader.Height +
                               fitted * ChannelStrip.RowHeight() + Px(4);
-                int w = Math.Max(Px(560), TopBarWidth()) + frameW;
+                int w = Math.Max(Px(560), TopBarWidth()) + SystemInformation.VerticalScrollBarWidth + frameW;
                 int h = Math.Min(content + frameH, wa.Height * 9 / 10);
                 return new Size(Math.Max(MinimumSize.Width, w), Math.Max(MinimumSize.Height, h));
             }
             int fixedW = deviceCol.Width + separator.Width + Px(4);
             int contentW = fixedW + fitted * StripWidth;
             int width = Math.Max(MinimumSize.Width, Math.Min(Math.Max(contentW, TopBarWidth()) + frameW, wa.Width * 9 / 10));
-            // With a scroll bar under the channels, the window is taller by the bar, so the sliders
-            // keep their length.
-            bool bar = deviceCol.Width + separator.Width + order.Count * StripWidth + frameW > width;   // as LayoutStrips decides
-            int height = ColumnsHeight + (bar ? SystemInformation.HorizontalScrollBarHeight : 0);
+            // The room for the scroll bar under the channels is always there (see LayoutStrips), so
+            // the window does not change height, and nothing moves, when the bar comes or goes.
+            int height = ColumnsHeight + SystemInformation.HorizontalScrollBarHeight;
             return new Size(width, Math.Max(MinimumSize.Height, height));
         }
 
@@ -1419,14 +1418,15 @@ namespace BarkBarkMixer
                 int rh = ChannelStrip.RowHeight();
                 int content = order.Count * rh;
                 bool needBar = content > fullH && fullH > 0;
-                int barW = needBar ? SystemInformation.VerticalScrollBarWidth : 0;
+                // The bar's room is kept whether it shows or not, so nothing moves when it comes or goes.
+                int barW = SystemInformation.VerticalScrollBarWidth;
                 int w = Math.Max(0, fullW - barW);
                 Rectangle vr = new Rectangle(0, top, w, fullH);
                 if (viewport.Bounds != vr) viewport.Bounds = vr;
                 if (hbar.Visible) hbar.Visible = false;
                 if (needBar) vbar.SetBounds(w, top, barW, fullH);
                 if (vbar.Visible != needBar) vbar.Visible = needBar;
-                // The device's slider keeps in line with the apps' while the bar takes room beside them.
+                // The device's slider keeps in line with the apps', which leave room for the bar beside them.
                 Padding pad = new Padding(0, 0, barW, 0);
                 if (deviceCol.Padding != pad) deviceCol.Padding = pad;
                 if (needBar)
@@ -1450,14 +1450,14 @@ namespace BarkBarkMixer
             int sw = StripWidth;
             int contentW = order.Count * sw;
             bool needH = contentW > fullW && fullW > 0;
-            int barH = needH ? SystemInformation.HorizontalScrollBarHeight : 0;
+            int barH = SystemInformation.HorizontalScrollBarHeight;   // kept whether the bar shows or not, as above
             int h = Math.Max(0, fullH - barH);
             Rectangle hr = new Rectangle(0, top, fullW, h);
             if (viewport.Bounds != hr) viewport.Bounds = hr;
             if (vbar.Visible) vbar.Visible = false;
             if (needH) hbar.SetBounds(0, top + h, fullW, barH);
             if (hbar.Visible != needH) hbar.Visible = needH;
-            // The device's slider keeps level with the apps' while the bar takes room under them.
+            // The device's slider keeps level with the apps', which leave room for the bar under them.
             Padding hpad = new Padding(0, 0, 0, barH);
             if (deviceCol.Padding != hpad) deviceCol.Padding = hpad;
             if (needH)

@@ -6,6 +6,7 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
 
 - Peak caps on the meters: a segment marks the last peak and falls back down, slowly at first.
 - The mouse wheel no longer changes levels; it only scrolls the channels when they don't fit.
+- Nothing moves when the scroll bar comes or goes: its room is always kept.
 - Fixed thin slits of green left along the edge of meter segments after they went dark.
 
 ## 1.0

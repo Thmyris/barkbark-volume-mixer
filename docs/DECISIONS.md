@@ -260,8 +260,11 @@ you disagree.
     grows and shrinks around its centre as apps come and go, until you resize it yourself; the
     next open fits it again. It grows for at most 10 app channels (System Sounds counts as one;
     at your request, 2026-11-03): past that the size stays and the rest scroll, sideways in
-    columns, down in rows. In columns the window is then taller by the scroll bar, so the
-    sliders keep their length. Nothing about the window is saved any more. Only one copy runs;
+    columns, down in rows. The scroll bar's room (under the apps in columns, beside them in rows)
+    is always kept, empty while the bar is not needed, so nothing moves when it comes or goes (at
+    your request, 2026-11-10; before, the rows got narrower and the columns' window grew taller
+    and re-centred). The window is sized with that room, so the sliders keep the length they had
+    without the bar. Nothing about the window is saved any more. Only one copy runs;
     starting it again brings the window forward (also out of the tray).
 
 16. **Looks.** It follows the Windows dark/light app mode and your accent colour, with a dark
@@ -409,7 +412,8 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - the real exe started with `/tray`: no window, no second copy, opens centred when started
   normally, exits on request;
 - the window's size following the apps (one channel wider per app, around its centre), and the
-  device's slider lining up with the apps' (with and without the scroll bar);
+  device's slider lining up with the apps' (with and without the scroll bar), and no slider
+  moving when the scroll bar comes or goes, in either look;
 - the right-click menus: each item's command (recorded, not run, in the window tests), and the real
   Properties dialog opening on the hidden desktop (`tests\out\snapshot-properties.png`), closed
   again without changes;
