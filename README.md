@@ -15,7 +15,8 @@ The rows look, one line per app:
 ## What it does
 
 - A row of output devices across the top: click one to make it the Windows default and see its
-  apps. The shown one is underlined, and the Windows default says "Default".
+  apps. The shown one is underlined, and the Windows default says "Default". When they don't
+  fit, they scroll: click the small arrow at either end, or use the wheel over them.
 - The device's level, mute and peak meter, then one channel per app.
 - Two looks, switched with the button at the top right: columns (vertical sliders side by side,
   scrolling sideways) or rows (one app per line with a horizontal slider, scrolling down). The
@@ -152,7 +153,7 @@ making a running copy exit. Pictures of the window and the tray menu land in `te
 | `src\AppInfo.cs` | app names, icons (exe, resource, Store package logo), process liveness |
 | `src\ChannelStrip.cs` | one channel: owner-drawn slider, meter, mute button, input |
 | `src\MixerForm.cs` | the window, its two looks and its tray icon |
-| `src\TopBar.cs` | the device tiles and the top bar's buttons |
+| `src\TopBar.cs` | the device tiles, their scroll arrows, and the top bar's buttons |
 | `src\Startup.cs` | "Start with Windows": the startup entry and Task Manager's switch for it |
 | `src\Theme.cs` | dark/light colors, accent, dark title bar and controls |
 | `tools\make_icon.py` | draws `assets\app.ico` and `docs\logo.png` (needs Pillow and the BarkBark suite assets) |

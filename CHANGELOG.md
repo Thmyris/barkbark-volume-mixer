@@ -8,6 +8,7 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
 - The mouse wheel no longer changes levels; it only scrolls the channels when they don't fit.
 - Nothing moves when the scroll bar comes or goes: its room is always kept.
 - A tag button shows the apps' original names while you have renamed any.
+- Device tiles that don't fit scroll: small arrows at the ends, or the mouse wheel over them.
 - Fixed thin slits of green left along the edge of meter segments after they went dark.
 
 ## 1.0

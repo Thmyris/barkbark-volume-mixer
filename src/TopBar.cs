@@ -1,5 +1,5 @@
 // The controls along the top of the window: one tile per output device (click to show that
-// device), and the buttons: original names,
+// device), the arrows that scroll the tiles, and the buttons: original names,
 // hidden items, and the one that switches between the column look and the row look.
 using System;
 using System.Drawing;
@@ -281,4 +281,46 @@ namespace BarkBarkMixer
         }
     }
 
+    // A small arrow over one end of the device tiles, there while more tiles are that way. A click
+    // scrolls them by one tile. Not a tab stop: the keyboard reaches every tile anyway.
+    public sealed class ScrollArrow : Control
+    {
+        Theme theme;
+        bool hover;
+        public readonly bool PointsRight;
+
+        public ScrollArrow(Theme theme, bool right)
+        {
+            this.theme = theme;
+            PointsRight = right;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.StandardClick, true);
+            SetStyle(ControlStyles.Selectable, false);
+            TabStop = false;
+            AccessibleRole = AccessibleRole.PushButton;
+            AccessibleName = right ? "More devices to the right" : "More devices to the left";
+        }
+
+        static int Px(float v) { return (int)Math.Round(v * Dpi.Scale); }
+        public static int ArrowWidth() { return Px(22); }
+
+        public void SetTheme(Theme t) { theme = t; Invalidate(); }
+        public void PerformClick() { OnClick(EventArgs.Empty); }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(hover ? theme.Hover : theme.Back);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float cx = Width / 2f, cy = Height / 2f, s = Px(5);
+            using (Pen p = new Pen(hover ? theme.Text : theme.SubText, Math.Max(1.5f, Px(2))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                float d = PointsRight ? s / 2 : -s / 2;
+                g.DrawLines(p, new PointF[] { new PointF(cx - d, cy - s), new PointF(cx + d, cy), new PointF(cx - d, cy + s) });
+            }
+        }
+    }
 }

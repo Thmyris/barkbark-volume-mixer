@@ -196,7 +196,14 @@ you disagree.
     - At your request (2026-11-03) the dropdown became a row of tiles: each device's icon and its
       short name (Windows' description, such as "Speakers"), with "Default" under the default
       device and an accent bar under the one shown. The full name is in the tooltip. Tiles are
-      108×68 px at 100% scaling, so many devices make the window wider; there is no wrapping.
+      108×68 px at 100% scaling, so many devices make the window wider, up to 90% of the screen;
+      there is no wrapping.
+    - **Too many tiles to fit** (at your request, 2026-11-10): the tiles scroll sideways in their
+      own strip, and the buttons stay at the window's right end. A small arrow (‹ or ›) sits over
+      each end of the strip while more tiles are that way; a click scrolls one tile. The wheel
+      over the tiles scrolls them too (up or tilting left goes left), and a tile reached with Tab,
+      or the device newly shown, scrolls into view. The arrows cover the end of the strip instead
+      of taking room beside it, so the tiles don't move when they come or go.
 
     - **Right-click menus** (at your request, 2026-11-03). On the device channel and on every
       device tile: "Properties" opens Windows' Properties dialog for that device, whose
@@ -419,7 +426,8 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - the window's size following the apps (one channel wider per app, around its centre), and the
   device's slider lining up with the apps' (with and without the scroll bar), and no slider
   moving when the scroll bar comes or goes, in either look;
-- the tag button for original names;
+- the tag button for original names; the device tiles scrolling in a narrow window (arrows,
+  wheel, a tile reached with Tab);
 - the right-click menus: each item's command (recorded, not run, in the window tests), and the real
   Properties dialog opening on the hidden desktop (`tests\out\snapshot-properties.png`), closed
   again without changes;

@@ -18,7 +18,7 @@
 // Starts <exe> there, prints "pid=<n>" once its window is up, then waits up to <seconds> for it
 // to exit and prints "exit_code=<n>" (or "exit_code=timeout", after ending it).
 //
-//   HiddenDesktop.exe window <snapshot.png> "<command line>"
+//   HiddenDesktop.exe window <snapshot.png> "<command line>" [width]
 //
 // Runs the command line as given (for rundll32, whose arguments must not be quoted), waits for
 // its window, saves a picture of it, prints "title=<...>", then closes it (WM_CLOSE, then ends
@@ -74,6 +74,7 @@ static class HiddenDesktop
     const int SM_CYHSCROLL = 3;   // the sideways scroll bar's height, which the mixer adds past 10 apps
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
     [StructLayout(LayoutKind.Sequential)]
@@ -130,7 +131,7 @@ static class HiddenDesktop
         Thread t = new Thread(delegate()
         {
             result = hold ? Hold(cmd.ToString(), int.Parse(args[1]) * 1000) : tray ? Tray("\"" + args[1] + "\"")
-                   : window ? ShowWindowOf(args[2], args[1]) : Run(cmd.ToString(), args[0]);
+                   : window ? ShowWindowOf(args[2], args[1], args.Length > 3 ? int.Parse(args[3]) : 0) : Run(cmd.ToString(), args[0]);
         });
         t.Start();
         t.Join();
@@ -224,7 +225,8 @@ static class HiddenDesktop
         }
     }
 
-    static string ShowWindowOf(string cmd, string png)
+    // width: when above 0, the window is made that wide (in pixels) before the picture.
+    static string ShowWindowOf(string cmd, string png, int width)
     {
         if (!SetThreadDesktop(desk)) return "error=SetThreadDesktop";
         PROCESS_INFORMATION p;
@@ -233,6 +235,12 @@ static class HiddenDesktop
         {
             IntPtr w = WaitForWindow(p.dwProcessId, 10000);
             if (w == IntPtr.Zero) return "error=no window";
+            if (width > 0)
+            {
+                RECT r;
+                GetWindowRect(w, out r);
+                SetWindowPos(w, IntPtr.Zero, 0, 0, width, r.Bottom - r.Top, 0x0002 | 0x0004 | 0x0010);   // NOMOVE | NOZORDER | NOACTIVATE
+            }
             Thread.Sleep(500);   // let it finish drawing
             string title = Text(w);
             Snapshot(w, png);

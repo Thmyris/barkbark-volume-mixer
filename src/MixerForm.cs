@@ -56,6 +56,10 @@ namespace BarkBarkMixer
 
         readonly Panel topBar = new Panel();
         readonly List<DeviceTile> tiles = new List<DeviceTile>();   // one per output device, in the list's order
+        readonly Panel tileStrip = new Panel();   // holds the tiles; they scroll sideways in it when they don't fit
+        readonly ScrollArrow leftArrow, rightArrow;   // over the strip's ends while more tiles are that way
+        int tileScroll;   // how far the tiles are scrolled, in pixels
+        string tileShownId;   // the device shown when the tiles were last laid out
         readonly LookButton lookButton;
         readonly HiddenButton hiddenButton;
         readonly NamesButton namesButton;
@@ -99,6 +103,8 @@ namespace BarkBarkMixer
             lookButton = new LookButton(theme);
             hiddenButton = new HiddenButton(theme);
             namesButton = new NamesButton(theme);
+            leftArrow = new ScrollArrow(theme, false);
+            rightArrow = new ScrollArrow(theme, true);
             rowsLook = Settings.LoadRows();
 
             SuspendLayout();
@@ -122,6 +128,16 @@ namespace BarkBarkMixer
             namesButton.TabIndex = 98;
             namesButton.Click += delegate { SetShowOriginalNames(!showOriginal); };
             topBar.Controls.Add(namesButton);
+            tileStrip.TabIndex = 0;
+            topBar.Controls.Add(tileStrip);
+            foreach (ScrollArrow a in new ScrollArrow[] { leftArrow, rightArrow })
+            {
+                ScrollArrow arrow = a;
+                arrow.Visible = false;
+                arrow.Click += delegate { ScrollTiles(arrow.PointsRight ? TilePitch : -TilePitch); };
+                topBar.Controls.Add(arrow);
+                arrow.BringToFront();
+            }
             topBar.Dock = DockStyle.Top;
             topBar.TabIndex = 0;
             topBar.Resize += delegate { LayoutTopBar(); };
@@ -211,6 +227,10 @@ namespace BarkBarkMixer
         internal NamesButton NamesSwitch { get { return namesButton; } }
         internal bool NamesSwitchShown { get { return namesShown; } }
         internal bool EyeShown { get { return eyeShown; } }
+        internal Panel TileStrip { get { return tileStrip; } }
+        internal ScrollArrow LeftArrow { get { return leftArrow; } }
+        internal ScrollArrow RightArrow { get { return rightArrow; } }
+        internal int TileScroll { get { return tileScroll; } }
         internal bool RowsLook { get { return rowsLook; } }
         internal VScrollBar RowScrollBar { get { return vbar; } }
         internal List<ChannelStrip> Strips { get { return new List<ChannelStrip>(order); } }
@@ -295,7 +315,7 @@ namespace BarkBarkMixer
             LayoutTopBar();
             int frameW = Width - ClientSize.Width, frameH = Height - ClientSize.Height;
             MinimumSize = rowsLook
-                ? new Size(Math.Max(Px(420), TopBarWidth()) + frameW,
+                ? new Size(Px(420) + frameW,   // the device tiles scroll when they don't fit
                            topBar.Height + deviceCol.Height + separator.Height + appsHeader.Height + ChannelStrip.RowHeight() + frameH)
                 : new Size(deviceCol.Width + separator.Width + StripWidth + frameW, topBar.Height + Px(286) + frameH);
         }
@@ -341,6 +361,9 @@ namespace BarkBarkMixer
             lookButton.SetTheme(theme);
             hiddenButton.SetTheme(theme);
             namesButton.SetTheme(theme);
+            leftArrow.SetTheme(theme);
+            rightArrow.SetTheme(theme);
+            tileStrip.BackColor = theme.Back;
             trayMenu.Renderer = theme.MenuRenderer();
             foreach (ToolStripItem i in trayMenu.Items) i.ForeColor = theme.Text;
             foreach (ContextMenuStrip m in menus) ColorMenu(m);
@@ -397,27 +420,50 @@ namespace BarkBarkMixer
             }
         }
 
+        // The buttons sit at the right end; the tiles fill the rest, scrolling sideways when they
+        // don't fit (the arrows over the strip's ends, the wheel over the tiles, or Tab to a tile).
         void LayoutTopBar()
         {
             Size ts = DeviceTile.TileSize();
-            int x = Px(8), y = (topBar.Height - ts.Height) / 2;
-            foreach (DeviceTile t in tiles)
-            {
-                t.SetBounds(x, y, ts.Width, ts.Height);
-                x += ts.Width + Px(4);
-            }
-            int extra = (eyeShown ? hiddenButton.Width + Px(4) : 0) + (namesShown ? namesButton.Width + Px(4) : 0);
-            lookButton.Location = new Point(Math.Max(x + Px(8) + extra, topBar.ClientSize.Width - Px(8) - lookButton.Width),
-                                            (topBar.Height - lookButton.Height) / 2);
-            int bx = lookButton.Left;
-            if (eyeShown) { bx -= Px(4) + hiddenButton.Width; hiddenButton.Location = new Point(bx, lookButton.Top); }
-            if (namesShown) { bx -= Px(4) + namesButton.Width; namesButton.Location = new Point(bx, lookButton.Top); }
+            int y = (topBar.Height - ts.Height) / 2;
+            lookButton.Location = new Point(topBar.ClientSize.Width - Px(8) - lookButton.Width, (topBar.Height - lookButton.Height) / 2);
+            int x = lookButton.Left;
+            if (eyeShown) { x -= Px(4) + hiddenButton.Width; hiddenButton.Location = new Point(x, lookButton.Top); }
+            if (namesShown) { x -= Px(4) + namesButton.Width; namesButton.Location = new Point(x, lookButton.Top); }
+            tileStrip.SetBounds(Px(8), y, Math.Max(0, x - Px(16)), ts.Height);
+            tileScroll = Math.Max(0, Math.Min(MaxTileScroll, tileScroll));
+            for (int i = 0; i < tiles.Count; i++) tiles[i].SetBounds(i * TilePitch - tileScroll, 0, ts.Width, ts.Height);
+            int aw = ScrollArrow.ArrowWidth();
+            leftArrow.SetBounds(tileStrip.Left, y, aw, ts.Height);
+            rightArrow.SetBounds(tileStrip.Right - aw, y, aw, ts.Height);
+            leftArrow.Visible = tileScroll > 0;
+            rightArrow.Visible = tileScroll < MaxTileScroll;
         }
 
-        // The width the top bar needs: every device tile and the buttons.
+        int TilePitch { get { return DeviceTile.TileSize().Width + Px(4); } }
+        int MaxTileScroll { get { return Math.Max(0, tiles.Count * TilePitch - Px(4) - tileStrip.Width); } }
+
+        void ScrollTiles(int d)
+        {
+            int to = Math.Max(0, Math.Min(MaxTileScroll, tileScroll + d));
+            if (to == tileScroll) return;
+            tileScroll = to;
+            LayoutTopBar();
+        }
+
+        // Scrolls the tiles so this one is clear of the arrows.
+        void ScrollTileIntoView(DeviceTile t)
+        {
+            int aw = ScrollArrow.ArrowWidth();
+            int lo = t.Left - aw, hi = t.Right + aw - tileStrip.Width;
+            if (lo < 0) ScrollTiles(lo);
+            else if (hi > 0) ScrollTiles(hi);
+        }
+
+        // The width the top bar needs to show every device tile, and the buttons.
         int TopBarWidth()
         {
-            return Px(8) + tiles.Count * (DeviceTile.TileSize().Width + Px(4)) + Px(8) + lookButton.Width + Px(8) +
+            return Px(8) + tiles.Count * TilePitch + Px(8) + lookButton.Width + Px(8) +
                    (eyeShown ? hiddenButton.Width + Px(4) : 0) + (namesShown ? namesButton.Width + Px(4) : 0);
         }
 
@@ -471,7 +517,7 @@ namespace BarkBarkMixer
             {
                 int content = topBar.Height + deviceCol.Height + separator.Height + appsHeader.Height +
                               fitted * ChannelStrip.RowHeight() + Px(4);
-                int w = Math.Max(Px(560), TopBarWidth()) + SystemInformation.VerticalScrollBarWidth + frameW;
+                int w = Math.Min(Math.Max(Px(560) + SystemInformation.VerticalScrollBarWidth, TopBarWidth()) + frameW, wa.Width * 9 / 10);
                 int h = Math.Min(content + frameH, wa.Height * 9 / 10);
                 return new Size(Math.Max(MinimumSize.Width, w), Math.Max(MinimumSize.Height, h));
             }
@@ -1176,7 +1222,7 @@ namespace BarkBarkMixer
             {
                 DeviceTile t = tiles[tiles.Count - 1];
                 tiles.RemoveAt(tiles.Count - 1);
-                topBar.Controls.Remove(t);
+                tileStrip.Controls.Remove(t);
                 DropMenu(t);
                 tipText.Remove(t);
                 tips.SetToolTip(t, null);
@@ -1188,7 +1234,8 @@ namespace BarkBarkMixer
                 t.Picked += delegate { TilePicked(t.DeviceId); };
                 t.ContextMenuStrip = DeviceMenu(delegate { return t.DeviceId; });
                 t.TabIndex = tiles.Count;
-                topBar.Controls.Add(t);
+                t.Enter += delegate { ScrollTileIntoView(t); };
+                tileStrip.Controls.Add(t);
                 tiles.Add(t);
             }
             for (int i = 0; i < tiles.Count; i++)
@@ -1203,6 +1250,14 @@ namespace BarkBarkMixer
                 SetTip(tiles[i], d.Name + (isDefault ? "\nDefault device" : ""));
             }
             LayoutTopBar();
+            // A newly shown device's tile is scrolled into view.
+            string shownId = mixer.Device != null ? mixer.Device.Id : null;
+            if (shownId != tileShownId)
+            {
+                tileShownId = shownId;
+                DeviceTile sel = tiles.Find(delegate(DeviceTile x) { return x.Selected; });
+                if (sel != null) ScrollTileIntoView(sel);
+            }
 
             DeviceInfo dev = mixer.Device;
             deviceStrip.Enabled = dev != null && mixer.HasDevice;
@@ -1556,6 +1611,14 @@ namespace BarkBarkMixer
             Control c = Control.FromChildHandle(WindowFromPoint(pt));
             if (c == null || c.FindForm() != this) c = Control.FromChildHandle(m.HWnd);
             if (c == null || c.FindForm() != this) return false;
+
+            // Over the device tiles (or their arrows) the wheel scrolls them sideways: up or tilting
+            // left goes left.
+            if (c == tileStrip || c is DeviceTile || c is ScrollArrow)
+            {
+                ScrollTiles((m.Msg == WM_MOUSEHWHEEL ? 1 : -1) * Math.Sign(delta) * TilePitch);
+                return true;
+            }
 
             ChannelStrip strip = c as ChannelStrip;
             bool inApps = c == viewport || c == hbar || c == vbar || c == appsCol || c == appsHeader || (strip != null && strip != deviceStrip);

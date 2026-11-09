@@ -129,6 +129,7 @@ static class MixerTests
             Step("open app", TestOpenApp);
             Step("rename", TestRename);
             Step("original names", TestOriginalNames);
+            Step("device tiles", TestDeviceTiles);
             Step("updates", TestUpdates);
             Step("snapshot", TestSnapshot);
             Step("tray", TestTray);
@@ -1675,6 +1676,65 @@ static class MixerTests
                                        : "with no name of yours left, the button goes and is off", gone == want, gone);
         Ui(delegate { form.SetShowOriginalNames(false); return 0; });
         StopProbe("ON");
+    }
+
+    // The device tiles: they scroll sideways when they don't fit (the arrows, the wheel, Tab to a
+    // tile), and the buttons stay in the window.
+    static void TestDeviceTiles()
+    {
+        int count = Ui(delegate { return form.DeviceTiles.Count; });
+        if (count < 2)
+        {
+            Info("device tiles: only " + count + " output device, so nothing to scroll");
+            return;
+        }
+        Size before = Ui(delegate { return form.Size; });
+        long ms;
+        try
+        {
+            string narrow = Ui(delegate
+            {
+                form.Width = form.MinimumSize.Width;
+                Rectangle look = form.LookSwitch.Bounds;
+                bool inside = look.Right <= form.LookSwitch.Parent.ClientSize.Width && form.TileStrip.Right <= look.Left;
+                return inside + " " + form.LeftArrow.Visible + " " + form.RightArrow.Visible + " " + form.TileScroll;
+            });
+            Check("device tiles", "in a narrow window the look button stays in it, and an arrow shows more tiles to the right",
+                narrow == "True False True 0", "button inside, left arrow, right arrow, scroll: " + narrow);
+
+            string end = Ui(delegate
+            {
+                for (int i = 0; i < 20 && form.RightArrow.Visible; i++) form.RightArrow.PerformClick();
+                List<DeviceTile> t = form.DeviceTiles;
+                // Lower index = nearer the front. (Pictures from DrawToBitmap draw overlapping
+                // controls in the wrong order, so this is checked here instead.)
+                Control.ControlCollection bar = form.TileStrip.Parent.Controls;
+                bool onTop = bar.GetChildIndex(form.LeftArrow) < bar.GetChildIndex(form.TileStrip) &&
+                             bar.GetChildIndex(form.RightArrow) < bar.GetChildIndex(form.TileStrip);
+                return form.RightArrow.Visible + " " + form.LeftArrow.Visible + " " + (t[t.Count - 1].Right <= form.TileStrip.Width) + " " + onTop;
+            });
+            Check("device tiles", "the right arrow scrolls to the last tile, then goes; the left one shows, over the tiles",
+                end == "False True True True", "right arrow, left arrow, last tile fits, arrows on top: " + end);
+
+            int scrolled = Ui(delegate { return form.TileScroll; });
+            IntPtr th = Ui(delegate { return form.DeviceTiles[count - 1].Handle; });
+            Point onTile = Ui(delegate { DeviceTile t = form.DeviceTiles[count - 1]; return t.PointToScreen(new Point(t.Width / 2, t.Height / 2)); });
+            PostMessage(th, WM_MOUSEWHEEL, new IntPtr(120 << 16), LParam(onTile));   // one notch up
+            int up = 0;
+            WaitUntil(delegate { up = Ui(delegate { return form.TileScroll; }); return up < scrolled; }, 1000, out ms);
+            Check("device tiles", "the wheel over the tiles scrolls them back", up < scrolled, scrolled + " -> " + up);
+
+            // The test window can't take the focus (it never activates), so the tile's Enter event,
+            // which Tab raises, is raised directly.
+            string focused = Ui(delegate
+            {
+                typeof(Control).GetMethod("OnEnter", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    .Invoke(form.DeviceTiles[0], new object[] { EventArgs.Empty });
+                return form.TileScroll + " " + form.LeftArrow.Visible;
+            });
+            Check("device tiles", "a tile reached with the keyboard scrolls into view", focused == "0 False", focused);
+        }
+        finally { Ui(delegate { form.Size = before; return 0; }); }
     }
 
     // Updates, against a stand-in for GitHub on 127.0.0.1 (FakeGitHub) that acts like the private
