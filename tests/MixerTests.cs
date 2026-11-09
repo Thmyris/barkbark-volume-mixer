@@ -384,6 +384,8 @@ static class MixerTests
         WaitUntil(delegate { return StripOf(canary) == null; }, 3000, out ms);
         Check("names", "and no channel stays once it is gone", Ui(delegate { return StripOf(canary) == null; }), "");
 
+        TestRolesTogether(dll);
+
         // A saved place under the old name moves to the new one.
         string before = Settings.Get("order");
         try
@@ -396,6 +398,45 @@ static class MixerTests
         finally
         {
             if (before == null) Settings.Remove("order"); else Settings.Set("order", before);
+        }
+    }
+
+    // An app's sounds and voice channels show together, sounds first, when they first appear,
+    // even with other apps started in between; once one is dragged, the saved order decides.
+    static void TestRolesTogether(string voiceDll)
+    {
+        string before = Settings.Get("order");
+        long ms;
+        try
+        {
+            Ui(delegate { Settings.Remove("order"); Settings.Remove("voice.BVM Pair"); return 0; });
+            int sounds = StartProbe("PS", "BVM Pair", Guid.Empty, Guid.Empty, null, "--utility-sub-type=audio.mojom.AudioService");
+            WaitUntil(delegate { return StripOf(sounds) != null; }, 3000, out ms);
+            int between = StartProbe("PB", "BVM Pair Between", Guid.Empty);
+            WaitUntil(delegate { return StripOf(between) != null; }, 3000, out ms);
+            int voice = StartProbe("PV", "BVM Pair", Guid.Empty, Guid.Empty, null, "\"--load=" + voiceDll + "\"");
+            Func<int, int> at = delegate(int pid) { return Ui(delegate { return form.Strips.IndexOf(StripOf(pid)); }); };
+            WaitUntil(delegate { return Ui(delegate { ChannelStrip s = StripOf(voice); return s != null && s.Title == "BVM Pair (voice)"; }); }, 8000, out ms);
+            int s0 = at(sounds), v0 = at(voice), b0 = at(between);
+            Check("names", "an app's voice channel shows right under its notifications & media channel, ahead of apps started in between",
+                s0 >= 0 && v0 == s0 + 1 && b0 > v0, "sounds " + s0 + ", voice " + v0 + ", app between " + b0);
+
+            // Dragged to the end, then started again: it takes its saved place, not the one next to sounds.
+            Ui(delegate { form.MoveChannel(StripOf(voice), form.Strips.Count - 1); return 0; });
+            StopProbe("PV");
+            WaitUntil(delegate { return StripOf(voice) == null; }, 3000, out ms);
+            voice = StartProbe("PV2", "BVM Pair", Guid.Empty, Guid.Empty, null, "\"--load=" + voiceDll + "\"");
+            WaitUntil(delegate { return Ui(delegate { ChannelStrip s = StripOf(voice); return s != null && s.Title == "BVM Pair (voice)"; }); }, 8000, out ms);
+            int s1 = at(sounds), v1 = at(voice), n = Ui(delegate { return form.Strips.Count; });
+            Check("names", "once dragged, it keeps the place you gave it", v1 == n - 1 && v1 != s1 + 1, "sounds " + s1 + ", voice " + v1 + " of " + n);
+        }
+        finally
+        {
+            StopProbe("PS");
+            StopProbe("PB");
+            StopProbe("PV");
+            StopProbe("PV2");
+            Ui(delegate { if (before == null) Settings.Remove("order"); else Settings.Set("order", before); Settings.Remove("voice.BVM Pair"); return 0; });
         }
     }
 

@@ -164,6 +164,7 @@ namespace BarkBarkMixer
         public readonly List<Session> Sessions = new List<Session>();
         public string Name = "";
         public string BaseName = "";     // the app's own name, before roles, renaming and numbering
+        public string Role = "";         // "sounds" or "voice" when the name says what it plays (Mixer.NameRoles)
         public string Original = "";     // the name the mixer would show; differs from Name when renamed
         public bool Hidden;              // hidden by the user (Mixer.HideKey); the window leaves it out
         public string Detail = "";       // tooltip text
@@ -532,6 +533,7 @@ namespace BarkBarkMixer
             foreach (AppGroup g in result) ApplyCustomName(g);
             foreach (AppGroup g in result) g.Hidden = IsHidden(g);
             ApplySavedOrder(result);
+            KeepRolesTogether(result);
 
             Dictionary<string, int> nameCount = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
             foreach (AppGroup g in result)
@@ -630,8 +632,40 @@ namespace BarkBarkMixer
                 if (kv.Value.Length == 0) continue;
                 string label = kv.Value == "sounds" && withVoice.Contains(kv.Key.Name) ? SoundsLabel : kv.Value;
                 kv.Key.Name = kv.Key.Name + " (" + label + ")";
+                kv.Key.Role = kv.Value;
             }
         }
+
+        // Channels of one app told apart by role go together, sounds (notifications & media) first,
+        // then voice, wherever the first of them is. This is for channels not in the saved order:
+        // once you drag one, the saved order decides, for good.
+        static void KeepRolesTogether(List<AppGroup> groups)
+        {
+            List<string> saved = SavedOrder();
+            Dictionary<string, List<AppGroup>> byApp = new Dictionary<string, List<AppGroup>>(StringComparer.CurrentCultureIgnoreCase);
+            foreach (AppGroup g in groups)
+            {
+                if (g.Role.Length == 0) continue;
+                List<AppGroup> l;
+                if (!byApp.TryGetValue(g.BaseName, out l)) byApp[g.BaseName] = l = new List<AppGroup>();
+                l.Add(g);
+            }
+            foreach (List<AppGroup> members in byApp.Values)
+            {
+                if (members.Count < 2) continue;
+                // The one they gather at: the first with a saved place, else the first shown.
+                AppGroup anchor = members.Find(delegate(AppGroup g) { return saved.Contains(OrderKey(g)); }) ?? members[0];
+                foreach (AppGroup g in members)
+                {
+                    if (g == anchor || saved.Contains(OrderKey(g))) continue;
+                    groups.Remove(g);
+                    int at = groups.IndexOf(anchor);
+                    groups.Insert(RoleRank(g.Role) < RoleRank(anchor.Role) ? at : at + 1, g);
+                }
+            }
+        }
+
+        static int RoleRank(string role) { return role == "sounds" ? 0 : role == "voice" ? 1 : 2; }
 
         static string VoiceKey(string appName) { return "voice." + appName.Replace("=", "_"); }
 

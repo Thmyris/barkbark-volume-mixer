@@ -390,8 +390,12 @@ you disagree.
       - **Discord is built in** (at your request, 2026-11-10): "Discord", "Discord PTB" and
         "Discord Canary" count as apps with a voice process from the start, so on a new PC their
         channels are named by role before any call. It is only about names: a channel shows
-        only while the app plays. A saved place under the old "(notifications)" name moves to
-        the new one.
+        only while the app plays.
+      - **Together, notifications first** (at your request, 2026-11-10): when an app's role
+        channels first appear, they go next to each other, "notifications & media" then
+        "voice", where the first of them is. Before, the voice channel, which appears only once
+        you join a call, went to the end. A channel you dragged keeps its saved place for good.
+        A saved place under the old "(notifications)" name moves to the new one.
 
       Neither looks at the install folder or version (`app-1.0.9266`), and the one saved fact is
       keyed by the app's name, so the names survive Discord updates. They would only break if Discord renamed `discord_voice.node`
@@ -449,7 +453,8 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   "(notifications & media)" and "(voice)", a plain one keeps its name; with the voice probe
   gone the sounds probe keeps its name and its place in the order, while an audio service never
   seen with voice keeps its plain name; a "Discord Canary" sounds probe is named by role with no
-  call seen; an old "(notifications)" saved place moves to the new name;
+  call seen; a voice channel shows right under its sounds channel, ahead of an app started in
+  between, until dragged; an old "(notifications)" saved place moves to the new name;
 - hiding a device and an app (kept across the app starting again), the eye button showing them
   dimmed with "Show", and going when nothing is hidden (`tests\out\snapshot-hidden.png`);
 - reordering apps: a new app at the end, the menu's Move items (disabled at the ends, up/down in

@@ -32,7 +32,8 @@ The rows look, one line per app:
   a helper process it started under the same name (WhatsApp Desktop, and the sliders your
   `whatsapp volume mixer watcher` adds). Other channels with the same name are named by what they
   play when that is known ("Discord (notifications & media)", "Discord (voice)"), else numbered:
-  "mpv", "mpv (2)". Discord's two are named that way from the start, also outside a call.
+  "mpv", "mpv (2)". Discord's two are named that way from the start, also outside a call, and
+  first show next to each other, notifications & media first; a drag moves them for good.
 - Windows playing a microphone ("Listen to this device", a Bluetooth hands-free call) shows only
   while it plays.
 - A device whose level Windows cannot change (some headsets report a 0 dB to 0 dB range and are
