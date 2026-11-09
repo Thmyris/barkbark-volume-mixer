@@ -58,6 +58,7 @@ namespace BarkBarkMixer
         readonly List<DeviceTile> tiles = new List<DeviceTile>();   // one per output device, in the list's order
         readonly Panel tileStrip = new Panel();   // holds the tiles; they scroll sideways in it when they don't fit
         readonly ScrollArrow leftArrow, rightArrow;   // over the strip's ends while more tiles are that way
+        readonly Panel tileDropMark = new Panel();   // where a dragged tile would go
         int tileScroll;   // how far the tiles are scrolled, in pixels
         string tileShownId;   // the device shown when the tiles were last laid out
         readonly LookButton lookButton;
@@ -130,6 +131,8 @@ namespace BarkBarkMixer
             topBar.Controls.Add(namesButton);
             tileStrip.TabIndex = 0;
             topBar.Controls.Add(tileStrip);
+            tileDropMark.Visible = false;
+            tileStrip.Controls.Add(tileDropMark);
             foreach (ScrollArrow a in new ScrollArrow[] { leftArrow, rightArrow })
             {
                 ScrollArrow arrow = a;
@@ -231,6 +234,7 @@ namespace BarkBarkMixer
         internal ScrollArrow LeftArrow { get { return leftArrow; } }
         internal ScrollArrow RightArrow { get { return rightArrow; } }
         internal int TileScroll { get { return tileScroll; } }
+        internal bool TileDropMarkShown { get { return tileDropMark.Visible; } }
         internal bool RowsLook { get { return rowsLook; } }
         internal VScrollBar RowScrollBar { get { return vbar; } }
         internal List<ChannelStrip> Strips { get { return new List<ChannelStrip>(order); } }
@@ -801,7 +805,10 @@ namespace BarkBarkMixer
         internal static string DevicePropertiesArgs(string deviceId) { return "mmsys.cpl,," + deviceId + ",general"; }
 
         // id gives the device when the menu is used (the device channel follows the shown device).
-        ContextMenuStrip DeviceMenu(Func<string> id)
+        // A tile's menu also moves the tile.
+        ContextMenuStrip DeviceMenu(Func<string> id) { return DeviceMenu(id, false); }
+
+        ContextMenuStrip DeviceMenu(Func<string> id, bool tile)
         {
             ToolStripMenuItem props = new ToolStripMenuItem("Properties", null, delegate
             {
@@ -815,8 +822,21 @@ namespace BarkBarkMixer
                 if (!string.IsNullOrEmpty(d)) SetDeviceHidden(d, !HiddenDevices().Contains(d));
             });
             hide.Name = "hide";
-            ContextMenuStrip m = NewMenu(props, new ToolStripMenuItem("Sound control panel", null, delegate { OpenControlPanel("mmsys.cpl"); }),
-                                         new ToolStripSeparator(), hide);
+            List<ToolStripItem> items = new List<ToolStripItem>();
+            items.Add(props);
+            items.Add(new ToolStripMenuItem("Sound control panel", null, delegate { OpenControlPanel("mmsys.cpl"); }));
+            items.Add(new ToolStripSeparator());
+            if (tile)
+            {
+                ToolStripMenuItem back = new ToolStripMenuItem("Move left", null, delegate { string d = id(); MoveDevice(d, TileIndex(d) - 1); });
+                back.Name = "moveback";
+                ToolStripMenuItem next = new ToolStripMenuItem("Move right", null, delegate { string d = id(); MoveDevice(d, TileIndex(d) + 1); });
+                next.Name = "movenext";
+                items.Add(back);
+                items.Add(next);
+            }
+            items.Add(hide);
+            ContextMenuStrip m = NewMenu(items.ToArray());
             m.Opening += delegate
             {
                 string d = id();
@@ -854,6 +874,111 @@ namespace BarkBarkMixer
             RefreshDeviceUi();
             UpdateHiddenButton();
             Refit();
+        }
+
+        // ---- the order of the devices ----
+        // A tile is moved by dragging it, or with "Move left/right" in its menu. The order is kept
+        // in settings.txt ("device.order", ids separated by tabs), also for devices not connected
+        // now; a device never moved goes after the ones that were, in Windows' order.
+
+        int edgeScrollAt = Environment.TickCount - 100000;
+
+        static List<string> SavedDeviceOrder()
+        {
+            List<string> ids = new List<string>();
+            string v = Settings.Get("device.order");
+            if (!string.IsNullOrEmpty(v)) foreach (string id in v.Split('\t')) if (id.Length > 0 && !ids.Contains(id)) ids.Add(id);
+            return ids;
+        }
+
+        // Every device (hidden ones too) in the saved order.
+        List<DeviceInfo> OrderedDevices()
+        {
+            List<string> saved = SavedDeviceOrder();
+            List<DeviceInfo> known = new List<DeviceInfo>(), rest = new List<DeviceInfo>();
+            foreach (DeviceInfo d in mixer.Devices) (saved.Contains(d.Id) ? known : rest).Add(d);
+            known.Sort(delegate(DeviceInfo a, DeviceInfo b) { return saved.IndexOf(a.Id).CompareTo(saved.IndexOf(b.Id)); });
+            known.AddRange(rest);
+            return known;
+        }
+
+        int TileIndex(string id) { return tiles.FindIndex(delegate(DeviceTile t) { return t.DeviceId == id; }); }
+
+        // Moves the tile to place "to" among the tiles shown, and keeps the new order.
+        internal void MoveDevice(string id, int to)
+        {
+            List<string> shown = new List<string>();
+            foreach (DeviceTile t in tiles) shown.Add(t.DeviceId);
+            int from = shown.IndexOf(id);
+            if (from < 0 || to < 0 || to >= shown.Count || to == from) return;
+            shown.RemoveAt(from);
+            shown.Insert(to, id);
+            // Hidden devices keep their places; the shown ones fill the places shown ones had.
+            List<string> all = new List<string>();
+            foreach (DeviceInfo d in OrderedDevices()) all.Add(d.Id);
+            int k = 0;
+            for (int i = 0; i < all.Count; i++)
+                if (shown.Contains(all[i])) all[i] = shown[k++];
+            // Devices not connected now keep their places too: each goes after the one it followed before.
+            List<string> saved = SavedDeviceOrder();
+            for (int i = 0; i < saved.Count; i++)
+            {
+                if (all.Contains(saved[i])) continue;
+                int after = -1;
+                for (int j = i - 1; j >= 0 && after < 0; j--) after = all.IndexOf(saved[j]);
+                all.Insert(after + 1, saved[i]);
+            }
+            Settings.Set("device.order", string.Join("\t", all.ToArray()));
+            RefreshDeviceUi();
+            int at = TileIndex(id);
+            if (at >= 0)
+            {
+                tiles[at].Focus();
+                ScrollTileIntoView(tiles[at]);
+            }
+        }
+
+        void UpdateTileMoveItems()
+        {
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                ContextMenuStrip m = tiles[i].ContextMenuStrip;
+                if (m == null) continue;
+                ToolStripItem back = m.Items["moveback"], next = m.Items["movenext"];
+                if (back != null) back.Enabled = i > 0;
+                if (next != null) next.Enabled = i < tiles.Count - 1;
+            }
+        }
+
+        // The insertion place (0 to the number of tiles) nearest the screen point.
+        int TileDropIndex(Point screen)
+        {
+            if (tiles.Count == 0) return 0;
+            Point p = tileStrip.PointToClient(screen);
+            double at = (p.X - tiles[0].Left + Px(2)) / (double)TilePitch;
+            return Math.Max(0, Math.Min(tiles.Count, (int)Math.Floor(at + 0.5)));
+        }
+
+        // Shows where the dragged tile would go. Near an end of the strip with more tiles that way,
+        // the tiles scroll, a tile at a time.
+        void ShowTileDropPlace(DeviceTile t, Point screen)
+        {
+            if (tiles.Count == 0) return;
+            Point p = tileStrip.PointToClient(screen);
+            int aw = ScrollArrow.ArrowWidth();
+            if (unchecked(Environment.TickCount - edgeScrollAt) > 300)
+            {
+                int before = tileScroll;
+                if (p.X < aw) ScrollTiles(-TilePitch);
+                else if (p.X > tileStrip.Width - aw) ScrollTiles(TilePitch);
+                if (tileScroll != before) edgeScrollAt = Environment.TickCount;
+            }
+            int at = TileDropIndex(screen), w = Px(3);
+            int x = tiles[0].Left + at * TilePitch - Px(2) - w / 2;   // in the gap before tile "at"
+            tileDropMark.BackColor = theme.Accent;
+            tileDropMark.Bounds = new Rectangle(x, 0, w, tileStrip.Height);
+            tileDropMark.Visible = true;
+            tileDropMark.BringToFront();
         }
 
         // ---- the order of the apps ----
@@ -1217,7 +1342,7 @@ namespace BarkBarkMixer
         {
             HashSet<string> hidden = HiddenDevices();
             List<DeviceInfo> shown = new List<DeviceInfo>();
-            foreach (DeviceInfo d in mixer.Devices) if (showHidden || !hidden.Contains(d.Id)) shown.Add(d);
+            foreach (DeviceInfo d in OrderedDevices()) if (showHidden || !hidden.Contains(d.Id)) shown.Add(d);
             while (tiles.Count > shown.Count)
             {
                 DeviceTile t = tiles[tiles.Count - 1];
@@ -1232,9 +1357,17 @@ namespace BarkBarkMixer
             {
                 DeviceTile t = new DeviceTile(theme);
                 t.Picked += delegate { TilePicked(t.DeviceId); };
-                t.ContextMenuStrip = DeviceMenu(delegate { return t.DeviceId; });
+                t.ContextMenuStrip = DeviceMenu(delegate { return t.DeviceId; }, true);
                 t.TabIndex = tiles.Count;
                 t.Enter += delegate { ScrollTileIntoView(t); };
+                t.ReorderMove += ShowTileDropPlace;
+                t.ReorderDrop += delegate(DeviceTile x, Point p)
+                {
+                    tileDropMark.Visible = false;
+                    int from = tiles.IndexOf(x), at = TileDropIndex(p);
+                    if (from >= 0) MoveDevice(x.DeviceId, at > from ? at - 1 : at);
+                };
+                t.ReorderCancel += delegate { tileDropMark.Visible = false; };
                 tileStrip.Controls.Add(t);
                 tiles.Add(t);
             }
@@ -1249,6 +1382,7 @@ namespace BarkBarkMixer
                 if (hideItem != null) hideItem.Text = tiles[i].Dimmed ? "Show" : "Hide";
                 SetTip(tiles[i], d.Name + (isDefault ? "\nDefault device" : ""));
             }
+            UpdateTileMoveItems();
             LayoutTopBar();
             // A newly shown device's tile is scrolled into view.
             string shownId = mixer.Device != null ? mixer.Device.Id : null;

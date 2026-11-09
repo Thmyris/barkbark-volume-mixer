@@ -204,6 +204,12 @@ you disagree.
       over the tiles scrolls them too (up or tilting left goes left), and a tile reached with Tab,
       or the device newly shown, scrolls into view. The arrows cover the end of the strip instead
       of taking room beside it, so the tiles don't move when they come or go.
+    - **Reordering devices** (at your request, 2026-11-10), like apps: drag a tile (an accent
+      bar shows where it will land; near an arrow the tiles scroll), or use "Move left/right" in
+      its menu. A drag is not a click, so it doesn't make the device the default. The order is
+      kept in `settings.txt` as `device.order`, a tab-separated list of device ids, also for
+      devices not connected now. A device never moved goes after the ones that were, in Windows'
+      order.
 
     - **Right-click menus** (at your request, 2026-11-03). On the device channel and on every
       device tile: "Properties" opens Windows' Properties dialog for that device, whose
@@ -427,7 +433,7 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   device's slider lining up with the apps' (with and without the scroll bar), and no slider
   moving when the scroll bar comes or goes, in either look;
 - the tag button for original names; the device tiles scrolling in a narrow window (arrows,
-  wheel, a tile reached with Tab);
+  wheel, a tile reached with Tab), dragged and moved from their menus, with the order kept;
 - the right-click menus: each item's command (recorded, not run, in the window tests), and the real
   Properties dialog opening on the hidden desktop (`tests\out\snapshot-properties.png`), closed
   again without changes;

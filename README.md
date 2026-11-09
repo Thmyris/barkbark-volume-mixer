@@ -16,7 +16,8 @@ The rows look, one line per app:
 
 - A row of output devices across the top: click one to make it the Windows default and see its
   apps. The shown one is underlined, and the Windows default says "Default". When they don't
-  fit, they scroll: click the small arrow at either end, or use the wheel over them.
+  fit, they scroll: click the small arrow at either end, or use the wheel over them. Drag a tile
+  to move it, or use "Move left" / "Move right" in its menu; the order is kept.
 - The device's level, mute and peak meter, then one channel per app.
 - Two looks, switched with the button at the top right: columns (vertical sliders side by side,
   scrolling sideways) or rows (one app per line with a horizontal slider, scrolling down). The

@@ -1,5 +1,5 @@
 // The controls along the top of the window: one tile per output device (click to show that
-// device), the arrows that scroll the tiles, and the buttons: original names,
+// device, drag to move it), the arrows that scroll the tiles, and the buttons: original names,
 // hidden items, and the one that switches between the column look and the row look.
 using System;
 using System.Drawing;
@@ -66,7 +66,67 @@ namespace BarkBarkMixer
 
         public void Pick() { if (Picked != null) Picked(this, EventArgs.Empty); }
 
-        protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); Pick(); }
+        // ---- dragging the tile to another place ----
+        // Pressing and moving starts it; the window shows where it will go (ReorderMove) and moves
+        // it on release (ReorderDrop). Points are on the screen. A drag is not a click.
+        public event Action<DeviceTile, Point> ReorderMove, ReorderDrop;
+        public event Action<DeviceTile> ReorderCancel;
+        bool pressing, reordering;
+        Point pressAt;
+        public bool Reordering { get { return reordering; } }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            pressing = true;
+            pressAt = e.Location;
+            Capture = true;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!pressing) return;
+            Size d = SystemInformation.DragSize;
+            if (!reordering && (Math.Abs(e.X - pressAt.X) > d.Width || Math.Abs(e.Y - pressAt.Y) > d.Height))
+            {
+                reordering = true;
+                Cursor = Cursors.SizeAll;
+            }
+            if (reordering && ReorderMove != null) ReorderMove(this, PointToScreen(e.Location));
+        }
+
+        // Windows Forms raises Click before MouseUp, so a drag released on the tile is still
+        // "reordering" here and does not pick the device.
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if (reordering) return;
+            Focus();
+            Pick();
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left || !pressing) return;
+            bool moved = reordering;
+            pressing = reordering = false;
+            Capture = false;
+            Cursor = Cursors.Default;
+            if (moved && ReorderDrop != null) ReorderDrop(this, PointToScreen(e.Location));
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (Capture || !pressing) return;
+            bool moved = reordering;
+            pressing = reordering = false;
+            Cursor = Cursors.Default;
+            if (moved && ReorderCancel != null) ReorderCancel(this);
+        }
 
         protected override bool IsInputKey(Keys keyData)
         {

@@ -1679,16 +1679,17 @@ static class MixerTests
     }
 
     // The device tiles: they scroll sideways when they don't fit (the arrows, the wheel, Tab to a
-    // tile), and the buttons stay in the window.
+    // tile), the buttons stay in the window, and a tile can be dragged or moved from its menu.
     static void TestDeviceTiles()
     {
         int count = Ui(delegate { return form.DeviceTiles.Count; });
         if (count < 2)
         {
-            Info("device tiles: only " + count + " output device, so nothing to scroll");
+            Info("device tiles: only " + count + " output device, so nothing to scroll or move");
             return;
         }
         Size before = Ui(delegate { return form.Size; });
+        string savedOrder = Settings.Get("device.order");
         long ms;
         try
         {
@@ -1735,6 +1736,69 @@ static class MixerTests
             Check("device tiles", "a tile reached with the keyboard scrolls into view", focused == "0 False", focused);
         }
         finally { Ui(delegate { form.Size = before; return 0; }); }
+
+        // Drag the first tile to just past the second.
+        List<string> ids = Ui(delegate { List<string> l = new List<string>(); foreach (DeviceTile t in form.DeviceTiles) l.Add(t.DeviceId); return l; });
+        string shownDevice = Ui(delegate { return form.Mixer.Device.Id; });
+        int requests;
+        lock (defaultRequests) requests = defaultRequests.Count;
+        try
+        {
+            string menu = Ui(delegate
+            {
+                ContextMenuStrip first = form.DeviceTiles[0].ContextMenuStrip, last = form.DeviceTiles[count - 1].ContextMenuStrip;
+                return MenuItemOf(first, "Move left").Enabled + " " + MenuItemOf(first, "Move right").Enabled + " " + MenuItemOf(last, "Move right").Enabled;
+            });
+            Check("device tiles", "a tile's menu moves it; the first can't move left and the last can't move right", menu == "False True False", menu);
+
+            IntPtr h = Ui(delegate { return form.DeviceTiles[0].Handle; });
+            Point press = Ui(delegate { DeviceTile t = form.DeviceTiles[0]; return new Point(t.Width / 2, t.Height / 2); });
+            Point past = Ui(delegate
+            {
+                DeviceTile t0 = form.DeviceTiles[0], t1 = form.DeviceTiles[1];
+                return t0.PointToClient(t1.PointToScreen(new Point(t1.Width - 4, t1.Height / 2)));
+            });
+            PostMessage(h, WM_LBUTTONDOWN, new IntPtr(MK_LBUTTON), LParam(press));
+            PostMessage(h, WM_MOUSEMOVE, new IntPtr(MK_LBUTTON), LParam(new Point(press.X + 20, press.Y)));
+            PostMessage(h, WM_MOUSEMOVE, new IntPtr(MK_LBUTTON), LParam(past));
+            bool mark = Ui(delegate { return form.TileDropMarkShown; });
+            PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, LParam(past));
+            bool moved = WaitUntil(delegate { return Ui(delegate { return form.DeviceTiles[1].DeviceId == ids[0]; }); }, 1000, out ms);
+            string saved = Settings.Get("device.order") ?? "";
+            int newRequests;
+            lock (defaultRequests) newRequests = defaultRequests.Count;
+            string after = Ui(delegate
+            {
+                return form.DeviceTiles[0].DeviceId == ids[1] && !form.TileDropMarkShown && form.Mixer.Device.Id == shownDevice
+                    ? "ok" : "first " + form.DeviceTiles[0].DeviceId + ", mark " + form.TileDropMarkShown + ", shown " + form.Mixer.Device.Id;
+            });
+            Check("device tiles", "dragging a tile shows where it goes and drops it there, without picking the device, and the order is saved",
+                mark && moved && after == "ok" && newRequests == requests && saved.IndexOf(ids[1]) >= 0 && saved.IndexOf(ids[1]) < saved.IndexOf(ids[0]),
+                "mark " + mark + ", moved " + moved + ", " + after + ", default requests " + (newRequests - requests) + ", saved '" + saved.Replace('\t', ',') + "'");
+
+            // The saved order is used when the tiles are made again (as at the next start).
+            string again = Ui(delegate
+            {
+                foreach (string id in ids) form.SetDeviceHidden(id, true);    // takes every tile away...
+                foreach (string id in ids) form.SetDeviceHidden(id, false);   // ...and makes them again
+                return form.DeviceTiles[0].DeviceId == ids[1] && form.DeviceTiles[1].DeviceId == ids[0] ? "kept" : "first " + form.DeviceTiles[0].DeviceId;
+            });
+            Check("device tiles", "remade tiles keep the saved order", again == "kept", again);
+
+            Ui(delegate { MenuItemOf(form.DeviceTiles[1].ContextMenuStrip, "Move left").PerformClick(); return 0; });
+            string back = Ui(delegate { return form.DeviceTiles[0].DeviceId == ids[0] ? "back" : "first " + form.DeviceTiles[0].DeviceId; });
+            Check("device tiles", "Move left puts it back in front", back == "back", back);
+        }
+        finally
+        {
+            Ui(delegate
+            {
+                if (savedOrder == null) Settings.Remove("device.order"); else Settings.Set("device.order", savedOrder);
+                foreach (string id in ids) form.SetDeviceHidden(id, false);
+                form.PickDevice(shownDevice);
+                return 0;
+            });
+        }
     }
 
     // Updates, against a stand-in for GitHub on 127.0.0.1 (FakeGitHub) that acts like the private
