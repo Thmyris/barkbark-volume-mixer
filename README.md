@@ -31,8 +31,8 @@ The rows look, one line per app:
 - Sessions that share a grouping GUID share one channel, as in the Windows mixer. So does an app and
   a helper process it started under the same name (WhatsApp Desktop, and the sliders your
   `whatsapp volume mixer watcher` adds). Other channels with the same name are named by what they
-  play when that is known ("Discord (notifications)", "Discord (voice)"), else numbered: "mpv", "mpv (2)".
-  Discord's sounds keep "(notifications)" outside a call too, once the mixer has seen it in one.
+  play when that is known ("Discord (notifications & media)", "Discord (voice)"), else numbered:
+  "mpv", "mpv (2)". Discord's two are named that way from the start, also outside a call.
 - Windows playing a microphone ("Listen to this device", a Bluetooth hands-free call) shows only
   while it plays.
 - A device whose level Windows cannot change (some headsets report a 0 dB to 0 dB range and are

@@ -10,6 +10,8 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
 - A tag button shows the apps' original names while you have renamed any.
 - Device tiles that don't fit scroll: small arrows at the ends, or the mouse wheel over them.
 - Drag device tiles to reorder them, or use Move left / Move right in their menu.
+- Discord's channels are "Discord (notifications & media)" and "Discord (voice)", named that way
+  from the start on any PC.
 - Fixed thin slits of green left along the edge of meter segments after they went dark.
 
 ## 1.0

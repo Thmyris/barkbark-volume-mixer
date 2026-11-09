@@ -367,23 +367,31 @@ you disagree.
       `Icon` class skips frames stored as PNG, so the mixer reads the frame list itself. Exe and
       dll icons are unchanged (their small frames are used as before).
     - **Discord's two channels are named by what they play** (at your request, 2026-11-03: not
-      merged, named as they are): "Discord (notifications)" and "Discord (voice)" (the first was
-      "Discord (sounds)" until you asked for "notifications"). They are two helper
+      merged, named as they are): "Discord (notifications & media)" and "Discord (voice)" (the
+      first was "Discord (sounds)", then "Discord (notifications)", until you asked for
+      "notifications & media" on 2026-11-10). They are two helper
       processes of the main `Discord.exe`, which has no session itself, so they are not merged.
       When channels share a name, each one whose process has a known role gets it:
       - "sounds": Chromium's audio service, which plays the app's own sounds. Its command line has
         `--utility-sub-type=audio.mojom.AudioService`. This holds for every Chromium/Electron app.
       - "voice": a process that loaded a module with "voice" in its name (`discord_voice.node`).
-      - Next to a voice process, the audio service is labelled "notifications", since there it
-        plays the app's own sounds (Discord's message and call sounds). Without one it stays
-        "sounds". A name you give it is kept under "sounds" either way.
+      - Next to a voice process, the audio service is labelled "notifications & media", since
+        there it plays everything of the app's own: message and call sounds, and videos and
+        audio played in chats. Calls (and streams watched in a call) come from the voice
+        process. Without a voice process it stays "sounds". A name you give it is kept under
+        "sounds" either way.
       - **Alone, too** (at your request, 2026-11-04): Discord's voice process exists only after
         you join a call, so outside one the sounds were a lone "Discord" channel. That lost its
         place in the order too, which is keyed by the name. An app seen once with a voice process
         is now remembered in `settings.txt` (`voice.Discord=1`), and from then on its channels are
-        named by role even when alone: "Discord (notifications)", or "Discord (voice)". An app
-        never seen with a voice process (Vivaldi, Claude, WhatsApp's audio services) keeps its
-        plain name. Until Discord's first call after this change, its sounds read "Discord".
+        named by role even when alone: "Discord (notifications & media)", or "Discord (voice)".
+        An app never seen with a voice process (Vivaldi, Claude, WhatsApp's audio services)
+        keeps its plain name.
+      - **Discord is built in** (at your request, 2026-11-10): "Discord", "Discord PTB" and
+        "Discord Canary" count as apps with a voice process from the start, so on a new PC their
+        channels are named by role before any call. It is only about names: a channel shows
+        only while the app plays. A saved place under the old "(notifications)" name moves to
+        the new one.
 
       Neither looks at the install folder or version (`app-1.0.9266`), and the one saved fact is
       keyed by the app's name, so the names survive Discord updates. They would only break if Discord renamed `discord_voice.node`
@@ -437,10 +445,11 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - the right-click menus: each item's command (recorded, not run, in the window tests), and the real
   Properties dialog opening on the hidden desktop (`tests\out\snapshot-properties.png`), closed
   again without changes;
-- names by role: probes posing as an audio service and as a voice process get "(sounds)" and
-  "(voice)", a plain one keeps its name; on your machine Discord reads "Discord (sounds)" and
-  "Discord (voice)"; with the voice probe gone the sounds probe keeps "(notifications)" and its
-  place in the order, while an audio service never seen with voice keeps its plain name;
+- names by role: probes posing as an audio service and as a voice process get
+  "(notifications & media)" and "(voice)", a plain one keeps its name; with the voice probe
+  gone the sounds probe keeps its name and its place in the order, while an audio service never
+  seen with voice keeps its plain name; a "Discord Canary" sounds probe is named by role with no
+  call seen; an old "(notifications)" saved place moves to the new name;
 - hiding a device and an app (kept across the app starting again), the eye button showing them
   dimmed with "Show", and going when nothing is hidden (`tests\out\snapshot-hidden.png`);
 - reordering apps: a new app at the end, the menu's Move items (disabled at the ends, up/down in

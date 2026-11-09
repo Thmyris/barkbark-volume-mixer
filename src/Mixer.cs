@@ -581,11 +581,24 @@ namespace BarkBarkMixer
         }
 
         // Channels that share a name are told apart by what their process plays, when that is known
-        // (ProcInfo.Role): Discord's two become "Discord (notifications)" and "Discord (voice)". The
-        // rest are numbered afterwards: "mpv", "mpv (2)".
-        // An app once seen with a voice process is kept in settings.txt ("voice.<app name>=1"), and
-        // its channels keep their role's name also when alone: Discord's sounds outside a call stay
-        // "Discord (notifications)", and keep that channel's place, name and hiding.
+        // (ProcInfo.Role): Discord's two become "Discord (notifications & media)" and "Discord
+        // (voice)". The rest are numbered afterwards: "mpv", "mpv (2)".
+        // An app with a voice process keeps its role names also when alone: Discord's sounds outside
+        // a call stay "Discord (notifications & media)", and keep that channel's place, name and
+        // hiding. Discord is known to have one (VoiceApps); any other app once seen with one is kept
+        // in settings.txt ("voice.<app name>=1").
+        public const string SoundsLabel = "notifications & media";
+
+        // Apps known to have a voice process, so their channels are named by role from the start,
+        // before the mixer has seen a call. Only names: nothing shows for an app that isn't running.
+        static readonly string[] VoiceApps = { "Discord", "Discord PTB", "Discord Canary" };
+
+        static bool KnownVoiceApp(string name)
+        {
+            foreach (string v in VoiceApps) if (string.Equals(v, name, StringComparison.CurrentCultureIgnoreCase)) return true;
+            return Settings.Get(VoiceKey(name)) != null;
+        }
+
         static void NameRoles(List<AppGroup> groups)
         {
             Dictionary<string, int> count = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
@@ -600,7 +613,7 @@ namespace BarkBarkMixer
             foreach (AppGroup g in groups)
             {
                 if (g.IsSystem) continue;
-                bool known = Settings.Get(VoiceKey(g.Name)) != null;
+                bool known = KnownVoiceApp(g.Name);
                 if (count[g.Name] < 2 && !known) continue;
                 string role = "";
                 foreach (Session s in g.Sessions)
@@ -609,12 +622,13 @@ namespace BarkBarkMixer
                 if (role == "voice" || known) withVoice.Add(g.Name);
                 if (role == "voice") Settings.Set(VoiceKey(g.Name), "1");
             }
-            // Next to a voice process, the audio service plays the app's notifications (Discord's
-            // message and call sounds), so it is labelled that way. NameKey still says "sounds".
+            // Next to a voice process, the audio service plays the app's notifications and media
+            // (Discord's message and call sounds, videos and audio in chats), so it is labelled that
+            // way. NameKey still says "sounds".
             foreach (KeyValuePair<AppGroup, string> kv in roles)
             {
                 if (kv.Value.Length == 0) continue;
-                string label = kv.Value == "sounds" && withVoice.Contains(kv.Key.Name) ? "notifications" : kv.Value;
+                string label = kv.Value == "sounds" && withVoice.Contains(kv.Key.Name) ? SoundsLabel : kv.Value;
                 kv.Key.Name = kv.Key.Name + " (" + label + ")";
             }
         }
@@ -656,7 +670,19 @@ namespace BarkBarkMixer
         public static List<string> SavedOrder()
         {
             string v = Settings.Get("order");
-            return v == null ? new List<string>() : new List<string>(v.Split(new char[] { '\t' }, StringSplitOptions.RemoveEmptyEntries));
+            List<string> keys = v == null ? new List<string>() : new List<string>(v.Split(new char[] { '\t' }, StringSplitOptions.RemoveEmptyEntries));
+            // Before 2026-11-10 the sounds channel next to voice was "<app> (notifications)"; its
+            // place moves to the new name, and the list is saved that way.
+            const string old = " (notifications)";
+            bool moved = false;
+            for (int i = 0; i < keys.Count; i++)
+                if (keys[i].EndsWith(old, StringComparison.Ordinal))
+                {
+                    keys[i] = keys[i].Substring(0, keys[i].Length - old.Length) + " (" + SoundsLabel + ")";
+                    moved = true;
+                }
+            if (moved) Settings.Set("order", string.Join("\t", keys.ToArray()));
+            return keys;
         }
 
         static void ApplySavedOrder(List<AppGroup> groups)

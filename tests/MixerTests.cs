@@ -352,25 +352,51 @@ static class MixerTests
             foreach (int pid in new int[] { sounds, voice, plain }) { ChannelStrip s = StripOf(pid); n.Add(s != null ? s.Title : "(none)"); }
             return string.Join(" | ", n.ToArray());
         });
-        Check("names", "same-named channels are named by what they play (Discord's notifications and voice); others keep the name",
-            names == "BVM Role Probe (notifications) | BVM Role Probe (voice) | BVM Role Probe", names);
+        Check("names", "same-named channels are named by what they play (Discord's notifications & media, and voice); others keep the name",
+            names == "BVM Role Probe (notifications & media) | BVM Role Probe (voice) | BVM Role Probe", names);
         string remembered = Ui(delegate { return Settings.Get("voice.BVM Role Probe") ?? "(none)"; });
         Check("names", "an app seen with a voice process is remembered", remembered == "1", "voice.BVM Role Probe=" + remembered);
 
-        // Out of a call only the app's sounds are left: the channel keeps its "(notifications)" name.
+        // Out of a call only the app's sounds are left: the channel keeps its "(notifications & media)" name.
         StopProbe("RV");
         StopProbe("RP");
         WaitUntil(delegate { return StripOf(voice) == null && StripOf(plain) == null; }, 3000, out ms);
         string lone = Ui(delegate { ChannelStrip s = StripOf(sounds); return s != null ? s.Title : "(none)"; });
-        Check("names", "alone, the sounds of an app with voice are still named \"(notifications)\"",
-            lone == "BVM Role Probe (notifications)", lone);
+        Check("names", "alone, the sounds of an app with voice are still named \"(notifications & media)\"",
+            lone == "BVM Role Probe (notifications & media)", lone);
         string order = Ui(delegate { AppGroup g = GroupOf(sounds); return g != null ? Mixer.OrderKey(g) : "(none)"; });
-        Check("names", "and keep that channel's place in the order", order == "BVM Role Probe (notifications)", order);
+        Check("names", "and keep that channel's place in the order", order == "BVM Role Probe (notifications & media)", order);
         string plainSounds = Ui(delegate { ChannelStrip s = StripOf(other); return s != null ? s.Title : "(none)"; });
         Check("names", "an app's sounds alone, never seen with voice, keep the app's name", plainSounds == "BVM Sounds Only", plainSounds);
         StopProbe("RS");
         StopProbe("RO");
         Ui(delegate { Settings.Remove("voice.BVM Role Probe"); return 0; });
+
+        // Discord is built in as an app with voice: its sounds are named by role before any call
+        // was seen (as on a new PC). "Discord Canary" stands in, so your running Discord, whose
+        // voice the test copy may see, can't be what names it.
+        Ui(delegate { Settings.Remove("voice.Discord Canary"); return 0; });
+        int canary = StartProbe("RC", "Discord Canary", Guid.Empty, Guid.Empty, null, "--utility-sub-type=audio.mojom.AudioService");
+        WaitUntil(delegate { return StripOf(canary) != null; }, 3000, out ms);
+        string builtIn = Ui(delegate { ChannelStrip s = StripOf(canary); return s != null ? s.Title : "(none)"; });
+        Check("names", "Discord's sounds are named \"(notifications & media)\" without a call seen first", builtIn == "Discord Canary (notifications & media)", builtIn);
+        StopProbe("RC");
+        WaitUntil(delegate { return StripOf(canary) == null; }, 3000, out ms);
+        Check("names", "and no channel stays once it is gone", Ui(delegate { return StripOf(canary) == null; }), "");
+
+        // A saved place under the old name moves to the new one.
+        string before = Settings.Get("order");
+        try
+        {
+            Settings.Set("order", "BVM Old\tSomeApp (notifications)\tSomeApp (voice)");
+            string moved = string.Join(",", Mixer.SavedOrder().ToArray()) + " / " + Settings.Get("order").Replace('\t', ',');
+            Check("names", "a saved place under \"(notifications)\" moves to \"(notifications & media)\", and is saved so",
+                moved == "BVM Old,SomeApp (notifications & media),SomeApp (voice) / BVM Old,SomeApp (notifications & media),SomeApp (voice)", moved);
+        }
+        finally
+        {
+            if (before == null) Settings.Remove("order"); else Settings.Set("order", before);
+        }
     }
 
     static void TestAppsAppear()
