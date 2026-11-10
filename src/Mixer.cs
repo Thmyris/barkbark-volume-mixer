@@ -25,7 +25,11 @@ namespace BarkBarkMixer
         public readonly bool IsSystem;      // the "System Sounds" session
         public bool MultiProcess;           // shared by several processes; Pid is the one that made it
         public readonly ProcInfo Proc;      // null for System Sounds, and when Windows gives no PID
-        public Guid Grouping;
+        public Guid Grouping;               // the one its slider goes by (Mixer.SettleGroupings)
+        public Guid SaidGrouping;           // the one the session gave last
+        internal bool GroupingSettled;
+        internal Guid PendingGrouping;      // a GUID it moved to, not taken yet
+        internal int PendingSince;
         public string DisplayName = "";     // resolved; "" when the app set none
         public string IconPath = "";        // as the app set it; "" when none
         public int State;                   // AudioSessionStateInactive or Active
@@ -97,7 +101,7 @@ namespace BarkBarkMixer
                 if (control.GetProcessId(out pid) == CoreAudio.AUDCLNT_S_NO_SINGLE_PROCESS) MultiProcess = true;
                 if (Proc != null && !MultiProcess && !Proc.Alive) { Gone = true; return; }
                 Guid g;
-                if (control.GetGroupingParam(out g) == 0) Grouping = g;
+                if (control.GetGroupingParam(out g) == 0) SaidGrouping = g;
                 string s;
                 DisplayName = control.GetDisplayName(out s) == 0 ? Names.Resolve(s) : "";
                 IconPath = control.GetIconPath(out s) == 0 && s != null ? s.Trim() : "";
@@ -211,6 +215,7 @@ namespace BarkBarkMixer
         readonly Dictionary<string, Session> sessions = new Dictionary<string, Session>();
         readonly HashSet<string> ignored = new HashSet<string>();   // sessions of exited processes
         readonly Dictionary<string, long> firstSeen = new Dictionary<string, long>();   // kept across device switches
+        readonly Dictionary<string, Guid> settled = new Dictionary<string, Guid>();     // SettleGroupings' choice, kept the same way
         long nextOrder;
         readonly Dictionary<Guid, bool> inputDevice = new Dictionary<Guid, bool>();   // CoreAudio.IsInputDevice, cached
 
@@ -441,6 +446,7 @@ namespace BarkBarkMixer
                 sessions.Remove(id);
             }
             ignored.IntersectWith(seen);
+            SettleGroupings();
 
             HashSet<int> pids = new HashSet<int>();
             foreach (Session s in sessions.Values) pids.Add(s.Pid);
@@ -455,6 +461,58 @@ namespace BarkBarkMixer
 
             Groups = BuildGroups();
             return Signature() != before;
+        }
+
+        // A session's grouping GUID says which slider it is on, and an app or another program may
+        // change it. claude-chime (a tool that keeps one "Claude" slider) gives all of Claude's
+        // sessions its own GUID every second; Claude's audio service then gives its session a new
+        // GUID of its own, about a second later, again and again. Taken as it comes, that session
+        // would leave and join the Claude slider every second, and the rows would jump.
+        // So a session joins a GUID that other sessions have at once, but leaves for one no other
+        // session has only once it has kept it for LeaveAfterMs.
+        public static int LeaveAfterMs = 5000;
+
+        void SettleGroupings()
+        {
+            Dictionary<Guid, int> count = new Dictionary<Guid, int>();
+            foreach (Session s in sessions.Values)
+            {
+                if (s.SaidGrouping == Guid.Empty) continue;
+                int n;
+                count.TryGetValue(s.SaidGrouping, out n);
+                count[s.SaidGrouping] = n + 1;
+            }
+            int now = Environment.TickCount;
+            foreach (Session s in sessions.Values)
+            {
+                Guid said = s.SaidGrouping;
+                int shared;
+                count.TryGetValue(said, out shared);
+                Guid before;
+                if (!s.GroupingSettled && settled.TryGetValue(s.InstanceId, out before))
+                {
+                    // Seen before this device switch: it goes on where it was.
+                    s.Grouping = before;
+                    s.GroupingSettled = true;
+                    s.PendingGrouping = before;
+                    s.PendingSince = now;
+                }
+                if (!s.GroupingSettled || said == s.Grouping || (said != Guid.Empty && shared >= 2))
+                {
+                    s.Grouping = said;
+                    s.GroupingSettled = true;
+                    s.PendingGrouping = said;
+                    s.PendingSince = now;
+                }
+                else if (said != s.PendingGrouping)
+                {
+                    s.PendingGrouping = said;
+                    s.PendingSince = now;
+                }
+                else if (unchecked(now - s.PendingSince) >= LeaveAfterMs) s.Grouping = said;
+                if (settled.Count >= 4096 && !settled.ContainsKey(s.InstanceId)) settled.Clear();   // bound it, as firstSeen
+                settled[s.InstanceId] = s.Grouping;
+            }
         }
 
         // Gives a freshly enumerated session object to its Session, creating one for a new session.

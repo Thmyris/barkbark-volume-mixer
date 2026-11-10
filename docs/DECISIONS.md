@@ -169,6 +169,15 @@ you disagree.
    exe. That would merge every WebView2 app (WhatsApp, Teams, Widgets all run
    `msedgewebview2.exe`) and break your watcher's merged WhatsApp slider. Two channels with the
    same name are numbered: "mpv", "mpv (2)".
+   - **A session leaves a shared slider only slowly** (2026-11-11, after "Claude (sounds)"
+     kept coming and going). Your claude-chime watcher gives all of Claude's sessions its own
+     grouping GUID (c1a0de00-...) every second, for one "Claude" slider. Claude's audio
+     service session then gets a new random GUID about a second later, every time; neither
+     claude-chime, your WhatsApp watcher nor this mixer sets it, so it is most likely Claude
+     itself. Taken as it came, the session left and joined the Claude channel every second:
+     one "Claude", then "Claude" and "Claude (sounds)", and back. Now a session joins a GUID
+     other sessions have at once, but moves to a GUID no other session has only after keeping
+     it for 5 seconds. So Claude's audio stays on the one "Claude" channel.
 
 9. **Exited apps leave at once.** A session whose process has exited is hidden even if Windows
    has not expired it yet. The exception is a session shared by several processes (WhatsApp
@@ -455,6 +464,8 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   seen with voice keeps its plain name; a "Discord Canary" sounds probe is named by role with no
   call seen; a voice channel shows right under its sounds channel, ahead of an app started in
   between, until dragged; an old "(notifications)" saved place moves to the new name;
+- a session given another's grouping GUID from outside (as claude-chime does) joins its channel
+  at once, stays through flips to a GUID of its own and back, and leaves once it keeps its own;
 - hiding a device and an app (kept across the app starting again), the eye button showing them
   dimmed with "Show", and going when nothing is hidden (`tests\out\snapshot-hidden.png`);
 - reordering apps: a new app at the end, the menu's Move items (disabled at the ends, up/down in

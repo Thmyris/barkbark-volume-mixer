@@ -126,6 +126,7 @@ static class MixerTests
             Step("hide device", TestHideDevice);
             Step("hide app", TestHideApp);
             Step("reorder", TestReorder);
+            Step("grouping", TestGroupingSettles);
             Step("open app", TestOpenApp);
             Step("rename", TestRename);
             Step("original names", TestOriginalNames);
@@ -1706,6 +1707,52 @@ static class MixerTests
 
     // The tag button: there while a channel has a name you gave it; it shows the original names
     // until pressed again, and renames nothing.
+    // Claude's case: claude-chime gives one of Claude's sessions its GUID every second, and Claude
+    // gives the session a GUID of its own again in between. The session stays on the shared
+    // slider, and leaves only once it keeps a GUID of its own for Mixer.LeaveAfterMs.
+    static void TestGroupingSettles()
+    {
+        Guid shared = Guid.NewGuid();
+        int a = StartProbe("GA", "BVM Group Probe A", shared);
+        int b = StartProbe("GB", "BVM Group Probe B", Guid.NewGuid());
+        int old = Mixer.LeaveAfterMs;
+        try
+        {
+            long ms;
+            WaitUntil(delegate { return StripOf(a) != null && StripOf(b) != null; }, 2000, out ms);
+            string dev = Ui(delegate { return form.Mixer.Device.Id; });
+            Func<bool> together = delegate { return Ui(delegate { form.PollNow(); return GroupOf(a) != null && GroupOf(a) == GroupOf(b); }); };
+            bool apart = !together();
+            bool set = Independent.SetGrouping(dev, b, shared);
+            bool joined = WaitUntil(together, 1000, out ms);
+            Check("grouping", "a session given another's GUID joins its channel at once", apart && set && joined,
+                "apart " + apart + ", set " + set + ", joined " + joined + " in " + ms + " ms");
+
+            bool stayed = true;
+            for (int i = 0; i < 8 && stayed; i++)
+            {
+                Independent.SetGrouping(dev, b, i % 2 == 0 ? Guid.NewGuid() : shared);
+                Thread.Sleep(250);
+                stayed = together();
+            }
+            Check("grouping", "flipping between a GUID of its own and the shared one, it stays on the shared channel", stayed, "");
+
+            Mixer.LeaveAfterMs = 1000;
+            Independent.SetGrouping(dev, b, Guid.NewGuid());
+            bool still = together();
+            Stopwatch sw = Stopwatch.StartNew();
+            bool left = WaitUntil(delegate { return !together(); }, 3000, out ms);
+            Check("grouping", "keeping a GUID of its own, it gets its own channel after a while (1 s here)",
+                still && left && sw.ElapsedMilliseconds >= 900, "still together at first " + still + ", apart after " + sw.ElapsedMilliseconds + " ms");
+        }
+        finally
+        {
+            Mixer.LeaveAfterMs = old;
+            StopProbe("GA");
+            StopProbe("GB");
+        }
+    }
+
     static void TestOriginalNames()
     {
         int a = StartProbe("ON", "BVM Original Probe", Guid.Empty);
@@ -2639,6 +2686,40 @@ static class Independent
         }
         CoreAudio.Release(mgr);
         CoreAudio.Release(dev);
+    }
+
+    // Gives pid's session on the device another grouping GUID, from outside as claude-chime does.
+    public static bool SetGrouping(string deviceId, int pid, Guid grouping)
+    {
+        bool done = false;
+        IMMDevice dev;
+        if (En.GetDevice(deviceId, out dev) != 0 || dev == null) return false;
+        IAudioSessionManager2 mgr = CoreAudio.Activate<IAudioSessionManager2>(dev);
+        IAudioSessionEnumerator se;
+        if (mgr != null && mgr.GetSessionEnumerator(out se) == 0)
+        {
+            int n;
+            se.GetCount(out n);
+            for (int i = 0; i < n; i++)
+            {
+                object o;
+                if (se.GetSession(i, out o) != 0) continue;
+                IAudioSessionControl2 c = (IAudioSessionControl2)o;
+                int p, state;
+                c.GetProcessId(out p);
+                c.GetState(out state);
+                if (p == pid && state != CoreAudio.AudioSessionStateExpired)
+                {
+                    Guid g = grouping, ctx = Guid.Empty;
+                    done = c.SetGroupingParam(ref g, ref ctx) == 0;
+                }
+                Session.FinalRelease(o);
+            }
+            CoreAudio.Release(se);
+        }
+        CoreAudio.Release(mgr);
+        CoreAudio.Release(dev);
+        return done;
     }
 
     // The channel volumes of pid's session on the device, or null.
