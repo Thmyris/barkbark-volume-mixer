@@ -12,6 +12,8 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
 - Drag device tiles to reorder them, or use Move left / Move right in their menu.
 - Discord's channels are "Discord (notifications & media)" and "Discord (voice)", named that way
   from the start on any PC, and they first show together, notifications & media first.
+- Rows no longer jump while the window is open: a new app goes at the end, and an app that
+  stops keeps its row, greyed, until the window opens again.
 - Fixed Claude's audio flickering between one "Claude" channel and "Claude" plus
   "Claude (sounds)" every second while claude-chime runs.
 - Fixed thin slits of green left along the edge of meter segments after they went dark.

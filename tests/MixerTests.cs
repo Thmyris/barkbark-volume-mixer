@@ -127,6 +127,7 @@ static class MixerTests
             Step("hide app", TestHideApp);
             Step("reorder", TestReorder);
             Step("grouping", TestGroupingSettles);
+            Step("rows stay", TestRowsStay);
             Step("open app", TestOpenApp);
             Step("rename", TestRename);
             Step("original names", TestOriginalNames);
@@ -418,8 +419,10 @@ static class MixerTests
             int voice = StartProbe("PV", "BVM Pair", Guid.Empty, Guid.Empty, null, "\"--load=" + voiceDll + "\"");
             Func<int, int> at = delegate(int pid) { return Ui(delegate { return form.Strips.IndexOf(StripOf(pid)); }); };
             WaitUntil(delegate { return Ui(delegate { ChannelStrip s = StripOf(voice); return s != null && s.Title == "BVM Pair (voice)"; }); }, 8000, out ms);
+            // New while the window is open, it is at the end; its place is taken when the window opens again.
+            Ui(delegate { form.ArrangeRows(); return 0; });
             int s0 = at(sounds), v0 = at(voice), b0 = at(between);
-            Check("names", "an app's voice channel shows right under its notifications & media channel, ahead of apps started in between",
+            Check("names", "an app's voice channel shows right under its notifications & media channel, ahead of apps started in between (window opened again)",
                 s0 >= 0 && v0 == s0 + 1 && b0 > v0, "sounds " + s0 + ", voice " + v0 + ", app between " + b0);
 
             // Dragged to the end, then started again: it takes its saved place, not the one next to sounds.
@@ -428,6 +431,7 @@ static class MixerTests
             WaitUntil(delegate { return StripOf(voice) == null; }, 3000, out ms);
             voice = StartProbe("PV2", "BVM Pair", Guid.Empty, Guid.Empty, null, "\"--load=" + voiceDll + "\"");
             WaitUntil(delegate { return Ui(delegate { ChannelStrip s = StripOf(voice); return s != null && s.Title == "BVM Pair (voice)"; }); }, 8000, out ms);
+            Ui(delegate { form.ArrangeRows(); return 0; });
             int s1 = at(sounds), v1 = at(voice), n = Ui(delegate { return form.Strips.Count; });
             Check("names", "once dragged, it keeps the place you gave it", v1 == n - 1 && v1 != s1 + 1, "sounds " + s1 + ", voice " + v1 + " of " + n);
         }
@@ -641,7 +645,7 @@ static class MixerTests
 
     static ChannelStrip StripTitled(string title)
     {
-        foreach (ChannelStrip s in form.Strips) if (s.Title == title) return s;
+        foreach (ChannelStrip s in form.Strips) if (s.Title == title && !form.Ended(s)) return s;   // not a greyed row
         return null;
     }
 
@@ -953,6 +957,7 @@ static class MixerTests
                 keys.Add(key);
             }
             form.PollNow();
+            form.ArrangeRows();   // as hiding from the menu does
             return keys;
         });
     }
@@ -963,6 +968,7 @@ static class MixerTests
         {
             foreach (string key in keys) Settings.Remove(key);
             form.PollNow();
+            form.ArrangeRows();
             return 0;
         });
     }
@@ -1045,11 +1051,11 @@ static class MixerTests
                 tags.Add(tag);
                 WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
                 Rectangle now = Ui(delegate { return form.Bounds; });
-                int c0 = last.Left + last.Width / 2, c1 = now.Left + now.Width / 2;
-                // The device tiles above can set the width while there are few channels, so a step
+                // While the window is open it grows from its left edge, so no channel moves. The
+                // device tiles above can set the width while there are few channels, so a step
                 // may add less than a channel, or nothing.
                 int d = now.Width - last.Width;
-                bool ok = n < max ? d >= 0 && d <= sw && Math.Abs(c1 - c0) <= 1 : d == 0;
+                bool ok = n < max ? d >= 0 && d <= sw && now.Left == last.Left : d == 0;
                 if (!ok) widen += " " + (n + 1) + " channels: " + last.Width + " -> " + now.Width;
                 last = now;
             }
@@ -1065,13 +1071,14 @@ static class MixerTests
         {
             foreach (string t in tags) StopProbe(t);
         }
-        WaitUntil(delegate { return Ui(delegate { return form.Bounds.Width == before.Width; }); }, 3000, out ms);
-        Rectangle back = Ui(delegate { return form.Bounds; });
-        Check("window size", "each new app widens the window by up to one channel, keeping its centre, up to " + max + " channels",
+        // The apps' rows stay, greyed, while the window is open; opened again, it fits.
+        foreach (string t in tags) WaitUntil(delegate { return Ui(delegate { return GroupOf(probePids[t]) == null; }); }, 3000, out ms);
+        Rectangle back = Ui(delegate { form.CloseToTray(); form.TrayClicked(false); return form.Bounds; });
+        Check("window size", "each new app widens the window by up to one channel, keeping its left edge, up to " + max + " channels",
             widen == "", widen == "" ? "channel " + sw : widen);
         Check("window size", "past " + max + " the width stays, a scroll bar shows, and the channels keep their height",
             past.EndsWith(" True True") && int.Parse(past.Split(' ')[0]) > max, past + " (count, bar, heights " + stripH + ")");
-        Check("window size", "it goes back to its size when the apps leave", back.Size == before.Size, before.Size + " -> " + back.Size);
+        Check("window size", "it goes back to its size when the apps have left and it opens again", back.Size == before.Size, before.Size + " -> " + back.Size);
     }
 
     // The row look: switched by its button, every channel a row, the device's slider in line with
@@ -1753,6 +1760,69 @@ static class MixerTests
         }
     }
 
+    // While the window is open, rows stay put when channels come and go.
+    static void TestRowsStay()
+    {
+        string savedOrder = Settings.Get("order");
+        try
+        {
+            int a = StartProbe("SA", "BVM Stay A", Guid.Empty);
+            int b = StartProbe("SB", "BVM Stay B", Guid.Empty);
+            int c = StartProbe("SC", "BVM Stay C", Guid.Empty);
+            long ms;
+            WaitUntil(delegate { return StripOf(a) != null && StripOf(b) != null && StripOf(c) != null; }, 2000, out ms);
+            Ui(delegate { form.ArrangeRows(); return 0; });
+            ChannelStrip sa = StripOf(a), sb = StripOf(b), sc = StripOf(c);
+            Func<string> places = delegate
+            {
+                return Ui(delegate { return form.Location + " " + sa.Location + " " + sb.Location + " " + sc.Location; });
+            };
+            string before = places();
+
+            StopProbe("SB");
+            bool greyed = WaitUntil(delegate { return Ui(delegate { return form.Ended(sb) && !sb.IsDisposed && !sb.Enabled; }); }, 3000, out ms);
+            string after = places();
+            Check("rows stay", "an app that ends keeps its row, greyed, and no row moves", greyed && after == before,
+                "greyed " + greyed + " | " + before + " -> " + after);
+
+            int b2 = StartProbe("SB", "BVM Stay B", Guid.Empty);
+            bool back = WaitUntil(delegate { return Ui(delegate { return StripOf(b2) == sb && sb.Enabled && !form.Ended(sb); }); }, 3000, out ms);
+            after = places();
+            Check("rows stay", "coming back, it takes its row again", back && after == before, "back " + back + " | " + before + " -> " + after);
+
+            // Saved first, but new while the window is open: it goes at the end.
+            Settings.Set("order", "BVM Stay D" + (savedOrder != null ? "\t" + savedOrder : ""));
+            int d = StartProbe("SD", "BVM Stay D", Guid.Empty);
+            WaitUntil(delegate { return StripOf(d) != null; }, 3000, out ms);
+            string end = Ui(delegate
+            {
+                List<ChannelStrip> rows = form.Strips;
+                return (rows.IndexOf(StripOf(d)) == rows.Count - 1) + "";
+            });
+            after = places();
+            Check("rows stay", "a new app goes at the end, whatever its saved place, and nothing else moves, the window neither",
+                end == "True" && after == before, "last " + end + " | " + before + " -> " + after);
+
+            // Closed to the tray and opened again: the saved order, and no greyed rows.
+            StopProbe("SC");
+            WaitUntil(delegate { return Ui(delegate { return form.Ended(sc); }); }, 3000, out ms);
+            string reopened = Ui(delegate
+            {
+                form.CloseToTray();
+                form.TrayClicked(false);
+                List<ChannelStrip> rows = form.Strips;
+                bool anyEnded = rows.Exists(delegate(ChannelStrip x) { return form.Ended(x); });
+                return (rows.IndexOf(StripOf(d)) < rows.IndexOf(sa)) + " " + anyEnded + " " + sc.IsDisposed;
+            });
+            Check("rows stay", "opened again, every channel takes its saved place and the greyed rows go", reopened == "True False True", reopened);
+        }
+        finally
+        {
+            if (savedOrder == null) Settings.Remove("order"); else Settings.Set("order", savedOrder);
+            foreach (string t in new string[] { "SA", "SB", "SC", "SD" }) StopProbe(t);
+        }
+    }
+
     static void TestOriginalNames()
     {
         int a = StartProbe("ON", "BVM Original Probe", Guid.Empty);
@@ -2133,7 +2203,7 @@ static class MixerTests
     // that starts again takes its place back.
     static void TestReorder()
     {
-        Ui(delegate { Settings.Remove("order"); return 0; });
+        Ui(delegate { Settings.Remove("order"); form.ArrangeRows(); return 0; });
         int a = StartProbe("OA", "BVM Order A", Guid.Empty);
         long ms;
         WaitUntil(delegate { return StripOf(a) != null; }, 2000, out ms);
@@ -2152,8 +2222,8 @@ static class MixerTests
         Ui(delegate { MenuItemOf(StripOf(b).ContextMenuStrip, "Move left").PerformClick(); return 0; });
         string saved = Ui(delegate { return Settings.Get("order") ?? ""; });
         Check("reorder", "Move left puts it before the one it followed, and saves the order",
-            at(b) == ia && at(a) == ia + 1 && saved.IndexOf("BVM Order B") >= 0 && saved.IndexOf("BVM Order B") < saved.IndexOf("BVM Order A"),
-            at(b) + " " + at(a) + " '" + saved.Replace('\t', ',') + "'");
+            at(b) >= 0 && at(a) == at(b) + 1 && saved.IndexOf("BVM Order B") >= 0 && saved.IndexOf("BVM Order B") < saved.IndexOf("BVM Order A"),
+            ia + " -> " + at(b) + " " + at(a) + " '" + saved.Replace('\t', ',') + "' rows: " + Ui(delegate { List<string> r = new List<string>(); foreach (ChannelStrip x in form.Strips) r.Add(x.Title + (form.Ended(x) ? "(ended)" : "")); return string.Join(",", r.ToArray()); }));
         string rowsText = Ui(delegate
         {
             form.SetLook(true);
@@ -2584,9 +2654,15 @@ static class MixerTests
         }
     }
 
+    // Each step starts with the rows in their saved places and no greyed rows left by the steps
+    // before, as when the window opens.
     static void Step(string name, Action test)
     {
-        try { test(); }
+        try
+        {
+            if (form != null && form.IsHandleCreated) Ui(delegate { form.ArrangeRows(); return 0; });
+            test();
+        }
         catch (Exception ex) { Fail(name, "threw " + ex); }
     }
 

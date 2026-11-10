@@ -186,6 +186,14 @@ you disagree.
 
 10. **Order.** System Sounds first, then apps in the order they first appeared. New apps go to
     the end. The order is kept when you switch devices and back.
+    - **Rows stay put while the window is open** (at your request, 2026-11-11: "items should
+      not move relatively as more items pop in"). A new channel goes at the end, even when its
+      saved place is higher up, and the window grows from its top left corner instead of its
+      centre. A channel that ends keeps its row, greyed and without a slider; if it comes back
+      (the same channel, or one with the same name) it takes that row again. Everything takes
+      its saved place, and greyed rows go, when the window opens again, and when you move,
+      hide or show a channel or show another device. One cost: Discord's voice channel, when
+      you join a call with the window open, goes at the end until the window opens again.
 
 11. **Clicking a device tile makes it the Windows default and shows it** (changed at your request,
     2026-11-03: "that's what clicking icons is supposed to do", as in the taskbar's device list;
@@ -280,7 +288,8 @@ you disagree.
     channels (up to 90% of the screen wide) and put in the middle of the screen the pointer is on
     (changed at your request on 2026-11-03; it used to reopen where you left it). While open it
     grows and shrinks around its centre as apps come and go, until you resize it yourself; the
-    next open fits it again. It grows for at most 10 app channels (System Sounds counts as one;
+    next open fits it again (growing from its top left corner when a channel is added; see
+    item 10). It grows for at most 10 app channels (System Sounds counts as one;
     at your request, 2026-11-03): past that the size stays and the rest scroll, sideways in
     columns, down in rows. The scroll bar's room (under the apps in columns, beside them in rows)
     is always kept, empty while the bar is not needed, so nothing moves when it comes or goes (at
@@ -450,7 +459,7 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   Manager's off switch. Your real startup entry is checked to be unchanged after the run;
 - the real exe started with `/tray`: no window, no second copy, opens centred when started
   normally, exits on request;
-- the window's size following the apps (one channel wider per app, around its centre), and the
+- the window's size following the apps (one channel wider per app, from its left edge while open), and the
   device's slider lining up with the apps' (with and without the scroll bar), and no slider
   moving when the scroll bar comes or goes, in either look;
 - the tag button for original names; the device tiles scrolling in a narrow window (arrows,
@@ -466,6 +475,9 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
   between, until dragged; an old "(notifications)" saved place moves to the new name;
 - a session given another's grouping GUID from outside (as claude-chime does) joins its channel
   at once, stays through flips to a GUID of its own and back, and leaves once it keeps its own;
+- rows staying put while the window is open: an ended app's row greyed in place, taken back when
+  the app returns, a new app at the end though saved first, the window not moving, and the
+  saved order with no greyed rows after closing to the tray and opening again;
 - hiding a device and an app (kept across the app starting again), the eye button showing them
   dimmed with "Show", and going when nothing is hidden (`tests\out\snapshot-hidden.png`);
 - reordering apps: a new app at the end, the menu's Move items (disabled at the ends, up/down in

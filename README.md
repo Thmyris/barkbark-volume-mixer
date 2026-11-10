@@ -49,6 +49,8 @@ apps and devices, dimmed, with "Show" in their menus. While a channel has a name
 button beside it shows the original names until you click it again.
 Drag an app by its icon or name to move it, or use "Move left" / "Move right" in its menu ("up" /
 "down" in the rows look). The order is kept, also for apps that start again later.
+While the window is open, no row moves when apps come and go: a new app goes at the end, and
+an app that stops keeps its row, greyed. Everything takes its place when the window opens again.
 Double-click an app's channel (not its slider or mute button) to bring its window to the front,
 moved onto the mixer's screen if it was on another. An app closed to the tray has its window
 shown again; nothing is started.

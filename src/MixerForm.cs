@@ -87,6 +87,12 @@ namespace BarkBarkMixer
 
         readonly Dictionary<string, ChannelStrip> strips = new Dictionary<string, ChannelStrip>();
         readonly List<ChannelStrip> order = new List<ChannelStrip>();
+        // Rows stay put while the window is open (see SyncStrips): channels that ended keep their
+        // greyed row, and each row's order key lets a channel coming back take its row again.
+        readonly HashSet<ChannelStrip> ended = new HashSet<ChannelStrip>();
+        readonly Dictionary<ChannelStrip, string> stripOrderKey = new Dictionary<ChannelStrip, string>();
+        bool arrange = true;     // the next SyncStrips puts the channels in the saved order
+        string syncedDevice;     // the device SyncStrips last showed
         readonly Dictionary<Control, string> tipText = new Dictionary<Control, string>();
         bool rowsLook;   // the row look; saved in settings.txt
         bool userSized;
@@ -549,13 +555,18 @@ namespace BarkBarkMixer
         }
 
         // Grows or shrinks the window to fit, keeping its centre, unless the user resized it.
-        internal void Refit()
+        internal void Refit() { Refit(false); }
+
+        // keepCorner: keeps the top left corner instead, so the rows already there stay put on the
+        // screen when a new one is added at the end.
+        void Refit(bool keepCorner)
         {
             if (userSized || WindowState != FormWindowState.Normal || !Visible) return;
             Size size = FitSize(Screen.FromRectangle(Bounds).WorkingArea);
             if (size == Size) return;
             Point c = new Point(Left + Width / 2, Top + Height / 2);
-            Bounds = new Rectangle(c.X - size.Width / 2, c.Y - size.Height / 2, size.Width, size.Height);
+            Bounds = keepCorner ? new Rectangle(Left, Top, size.Width, size.Height)
+                                : new Rectangle(c.X - size.Width / 2, c.Y - size.Height / 2, size.Width, size.Height);
             KeepOnScreen();
         }
 
@@ -1011,17 +1022,18 @@ namespace BarkBarkMixer
             dropMark.BringToFront();
         }
 
-        // Moves the channel to place "to" among the channels shown, and keeps the new order.
+        // Moves the channel to place "to" among the rows shown, and keeps the new order. Rows of
+        // channels that ended go then, as everything takes its saved place.
         internal void MoveChannel(ChannelStrip s, int to)
         {
             int from = order.IndexOf(s);
-            if (from < 0 || to < 0 || to >= order.Count || to == from) return;
+            if (from < 0 || to < 0 || to >= order.Count || to == from || ended.Contains(s)) return;
+            List<ChannelStrip> rows = new List<ChannelStrip>(order);
+            rows.RemoveAt(from);
+            rows.Insert(to, s);
             List<AppGroup> shown = new List<AppGroup>();
-            foreach (ChannelStrip x in order) shown.Add(GroupFor(x));
+            foreach (ChannelStrip x in rows) if (!ended.Contains(x)) shown.Add(GroupFor(x));
             if (shown.Contains(null)) return;
-            AppGroup moved = shown[from];
-            shown.RemoveAt(from);
-            shown.Insert(to, moved);
             // Hidden channels keep their places; the shown ones fill the places shown ones had.
             List<AppGroup> all = new List<AppGroup>(mixer.Groups);
             int k = 0;
@@ -1039,13 +1051,24 @@ namespace BarkBarkMixer
                 keys.Insert(after + 1, saved[i]);
             }
             Settings.Set("order", string.Join("\t", keys.ToArray()));
+            arrange = true;
             try { PollNow(); } catch (Exception ex) { Log.Write(ex); }
             s.Focus();
             ScrollIntoView(s);
         }
 
-        void UpdateMoveItems(List<ChannelStrip> shown)
+        // Move up / Move down: past the next row of a channel still playing.
+        void MoveBy(ChannelStrip s, int step)
         {
+            int i = order.IndexOf(s);
+            if (i < 0) return;
+            for (int j = i + step; j >= 0 && j < order.Count; j += step)
+                if (!ended.Contains(order[j])) { MoveChannel(s, j); return; }
+        }
+
+        void UpdateMoveItems(List<ChannelStrip> rows)
+        {
+            List<ChannelStrip> shown = rows.FindAll(delegate(ChannelStrip x) { return !ended.Contains(x); });
             for (int i = 0; i < shown.Count; i++)
             {
                 ContextMenuStrip m = shown[i].ContextMenuStrip;
@@ -1065,6 +1088,7 @@ namespace BarkBarkMixer
             if (g == null) return;
             if (hide) Settings.Set(Mixer.HideKey(g), "1");
             else Settings.Remove(Mixer.HideKey(g));
+            arrange = true;
             try { PollNow(); } catch (Exception ex) { Log.Write(ex); }
             UpdateHiddenButton();
         }
@@ -1121,6 +1145,7 @@ namespace BarkBarkMixer
             hiddenButton.On = on;
             SetTip(hiddenButton, hiddenButton.Tip);
             RefreshDeviceUi();
+            arrange = true;
             SyncStrips();
             Refit();
         }
@@ -1407,9 +1432,17 @@ namespace BarkBarkMixer
         }
 
         // Makes the channels match mixer.Groups: adds, removes, reorders, renames.
+        // While the window is open, no row moves when channels come and go: a new channel goes at
+        // the end, and one that ends keeps its row, greyed, which it takes again if it comes back.
+        // Everything takes its saved place when the window opens again, and when you move, hide or
+        // show a channel, or show another device.
         void SyncStrips()
         {
             int iconSize = ChannelStrip.IconSize();
+            string device = mixer.Device != null ? mixer.Device.Id : "";
+            bool keep = !arrange && Visible && WindowState != FormWindowState.Minimized && device == syncedDevice;
+            arrange = false;
+            syncedDevice = device;
             HashSet<string> live = new HashSet<string>();
             List<ChannelStrip> next = new List<ChannelStrip>();
             bool anyRenamed = false;
@@ -1420,9 +1453,15 @@ namespace BarkBarkMixer
                 ChannelStrip s;
                 if (!strips.TryGetValue(g.Key, out s))
                 {
-                    s = NewStrip(g.Key);
+                    s = keep ? EndedRowOf(Mixer.OrderKey(g)) : null;
+                    if (s != null) strips.Remove((string)s.Tag);
+                    else s = NewStrip(g.Key);
+                    s.Tag = g.Key;
                     strips[g.Key] = s;
                 }
+                ended.Remove(s);
+                s.Enabled = true;
+                stripOrderKey[s] = Mixer.OrderKey(g);
                 anyRenamed |= g.Name != g.Original;
                 s.SetTitle(showOriginal ? g.Original : g.Name);
                 if (s.ContextMenuStrip == null) s.ContextMenuStrip = ChannelMenu(s, g.IsSystem);
@@ -1441,12 +1480,34 @@ namespace BarkBarkMixer
             foreach (string key in gone)
             {
                 ChannelStrip s = strips[key];
+                if (keep && order.Contains(s))
+                {
+                    // Ended: the row stays, greyed and without a slider, until the rows are arranged.
+                    if (ended.Add(s))
+                    {
+                        if (renaming == s) EndRename(false);
+                        s.Enabled = false;
+                        s.ClearPeak();
+                    }
+                    continue;
+                }
                 strips.Remove(key);
+                ended.Remove(s);
+                stripOrderKey.Remove(s);
                 tipText.Remove(s);
                 tips.SetToolTip(s, null);
                 viewport.Controls.Remove(s);
                 DropMenu(s);
                 s.Dispose();
+            }
+
+            if (keep)
+            {
+                // The rows in the places they had, then the new ones at the end.
+                List<ChannelStrip> rows = new List<ChannelStrip>();
+                foreach (ChannelStrip s in order) if (!s.IsDisposed) rows.Add(s);
+                foreach (ChannelStrip s in next) if (!rows.Contains(s)) rows.Add(s);
+                next = rows;
             }
 
             UpdateHiddenButton();   // a hidden app may have come or gone
@@ -1461,8 +1522,28 @@ namespace BarkBarkMixer
             order.AddRange(next);
             for (int i = 0; i < order.Count; i++) order[i].TabIndex = i;
             LayoutStrips();
-            Refit();
+            Refit(keep);
         }
+
+        // The first greyed row of a channel that ended with this order key.
+        ChannelStrip EndedRowOf(string key)
+        {
+            foreach (ChannelStrip s in order)
+            {
+                string k;
+                if (ended.Contains(s) && stripOrderKey.TryGetValue(s, out k) && k == key) return s;
+            }
+            return null;
+        }
+
+        // Puts every channel in its saved place now, as when the window opens.
+        internal void ArrangeRows()
+        {
+            arrange = true;
+            SyncStrips();
+        }
+
+        internal bool Ended(ChannelStrip s) { return ended.Contains(s); }
 
         // An app channel's menu: Rename, Use original name, and for System Sounds the Sounds tab.
         ContextMenuStrip ChannelMenu(ChannelStrip s, bool system)
@@ -1473,9 +1554,9 @@ namespace BarkBarkMixer
             original.Name = "original";
             items.Add(original);
             items.Add(new ToolStripSeparator());
-            ToolStripMenuItem back = new ToolStripMenuItem("Move left", null, delegate { MoveChannel(s, order.IndexOf(s) - 1); });
+            ToolStripMenuItem back = new ToolStripMenuItem("Move left", null, delegate { MoveBy(s, -1); });
             back.Name = "moveback";
-            ToolStripMenuItem next = new ToolStripMenuItem("Move right", null, delegate { MoveChannel(s, order.IndexOf(s) + 1); });
+            ToolStripMenuItem next = new ToolStripMenuItem("Move right", null, delegate { MoveBy(s, 1); });
             next.Name = "movenext";
             items.Add(back);
             items.Add(next);
