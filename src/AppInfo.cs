@@ -133,6 +133,60 @@ namespace BarkBarkMixer
             return role;
         }
 
+        // What the exe was started with after its own path: the script for python.exe
+        // ("C:\tools\tool.py --flag"). "" when there is nothing or it may not be read. Read once.
+        public string Arguments
+        {
+            get
+            {
+                if (arguments == null) arguments = handle == IntPtr.Zero ? "" : AfterExe(CommandLine(handle));
+                return arguments;
+            }
+        }
+        string arguments;
+
+        // The exe of the process that started this one, while it still runs; "" otherwise.
+        public string ParentPath
+        {
+            get
+            {
+                if (parentPath != null) return parentPath;
+                parentPath = "";
+                if (Ancestors().Count == 0) return parentPath;
+                IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, ancestors[0]);
+                if (h == IntPtr.Zero) return parentPath;
+                try
+                {
+                    StringBuilder sb = new StringBuilder(1024);
+                    int size = sb.Capacity;
+                    if (QueryFullProcessImageNameW(h, 0, sb, ref size)) parentPath = sb.ToString();
+                }
+                finally { CloseHandle(h); }
+                return parentPath;
+            }
+        }
+        string parentPath;
+
+        public int ParentPid { get { return Ancestors().Count > 0 ? ancestors[0] : 0; } }
+
+        // A command line without its first part (the exe, quoted or not).
+        internal static string AfterExe(string cmd)
+        {
+            cmd = cmd.Trim();
+            int end;
+            if (cmd.StartsWith("\""))
+            {
+                end = cmd.IndexOf('"', 1);
+                end = end < 0 ? cmd.Length : end + 1;
+            }
+            else
+            {
+                end = cmd.IndexOfAny(new char[] { ' ', '\t' });
+                if (end < 0) end = cmd.Length;
+            }
+            return cmd.Substring(end).Trim();
+        }
+
         // ProcessCommandLineInformation (Windows 8.1 and later): a UNICODE_STRING and its text.
         static string CommandLine(IntPtr h)
         {

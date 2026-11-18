@@ -835,6 +835,15 @@ namespace BarkBarkMixer
                     : s.Pid == 0 ? "Unknown process"
                     : (s.Proc != null && s.Proc.ExePath.Length > 0 ? s.Proc.ExePath : "PID " + s.Pid) + "  (PID " + s.Pid +
                       (s.MultiProcess ? ", shared with other processes" : "") + ")";
+                if (s.Proc != null && !s.IsSystem && s.Pid != 0)
+                {
+                    // What it runs (python.exe's script) and what started it.
+                    string args = s.Proc.Arguments;
+                    if (args.Length > 200) args = args.Substring(0, 200) + "...";
+                    if (args.Length > 0) line += "\n    Runs: " + args;
+                    if (s.Proc.ParentPath.Length > 0)
+                        line += "\n    Started by: " + s.Proc.ParentPath + "  (PID " + s.Proc.ParentPid + ")";
+                }
                 if (!lines.Contains(line)) lines.Add(line);
             }
             if (name.Length == 0)

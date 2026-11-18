@@ -330,6 +330,11 @@ static class MixerTests
             return string.Join(", ", n.ToArray());
         });
         Check("helper process", "a helper process with the app's name shares the app's channel", one, names + ", " + ms + " ms");
+        string probe = Path.Combine(binDir, "MixerProbe.exe");
+        string tip = Ui(delegate { AppGroup g = GroupOf(child); return g != null ? g.Detail : ""; });
+        Check("helper process", "the tooltip shows what a process runs and what started it",
+            tip.Contains("    Runs: hold ") && tip.Contains(" HC \"BVM Family Probe\"") &&
+            tip.Contains("    Started by: " + probe + "  (PID " + parent + ")"), tip);
         StopProbe("HC");
         StopProbe("H");
     }
