@@ -310,27 +310,38 @@ namespace BarkBarkMixer
         }
     }
 
-    // Auto-hide: while on, the window goes to the tray when another window takes the focus. A
-    // push pin, as in tool windows: pinned (the window stays) while off, unpinned while on.
+    // Auto-hide: while on, the window works like a right-click menu: it goes to the tray when you
+    // click anywhere else. So it shows a menu: a small box of lines, with the mouse pointer at its
+    // corner where it opened. Pressed while on, like the other toggles.
     public sealed class AutoHideButton : ToggleButton
     {
-        const string Pinned = "", Unpinned = "";   // Segoe MDL2 Assets
-        readonly Font glyph = new Font("Segoe MDL2 Assets", Px(18), GraphicsUnit.Pixel);
-
         public AutoHideButton(Theme theme) : base(theme) { AccessibleName = Tip; }
 
-        public override string Tip { get { return On ? "Auto-hide is on: click to keep the window open" : "Hide to tray when you click away"; } }
+        public override string Tip { get { return On ? "Hides when you click away, like a menu. Click to keep it open" : "Hide when you click away, like a menu"; } }
 
         protected override void DrawPicture(Graphics g)
         {
-            TextRenderer.DrawText(g, On ? Unpinned : Pinned, glyph, ClientRectangle, theme.Text,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) glyph.Dispose();
-            base.Dispose(disposing);
+            float cx = Width / 2f, cy = Height / 2f, stroke = Math.Max(1.5f, Px(1.5f));
+            // The menu, below and right of where it was opened.
+            RectangleF box = new RectangleF(cx - Px(5), cy - Px(6), Px(15), Px(16));
+            using (Pen p = new Pen(theme.Text, stroke) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawRectangle(p, box.X, box.Y, box.Width, box.Height);
+                for (int i = 0; i < 3; i++)
+                {
+                    float y = box.Y + Px(4) + i * Px(4);
+                    g.DrawLine(p, box.X + Px(3.5f), y, box.Right - Px(3.5f), y);
+                }
+            }
+            // The pointer: an arrow with its tip just outside the menu's top left corner.
+            float x0 = cx - Px(11), y0 = cy - Px(12), s = Px(1);
+            PointF[] arrow = {
+                new PointF(x0, y0), new PointF(x0, y0 + 11 * s), new PointF(x0 + 3 * s, y0 + 8.5f * s),
+                new PointF(x0 + 5 * s, y0 + 12.5f * s), new PointF(x0 + 7 * s, y0 + 11.5f * s),
+                new PointF(x0 + 5 * s, y0 + 7.5f * s), new PointF(x0 + 8.5f * s, y0 + 7.5f * s) };
+            using (SolidBrush b = new SolidBrush(theme.Text)) g.FillPolygon(b, arrow);
+            using (Pen edge = new Pen(On || hover || Focused ? theme.Hover : theme.Back, Math.Max(1f, Px(1))) { LineJoin = LineJoin.Round })
+                g.DrawPolygon(edge, arrow);
         }
     }
 
