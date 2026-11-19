@@ -14,6 +14,8 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
   from the start on any PC, and they first show together, notifications & media first.
 - Rows no longer jump while the window is open: a new app goes at the end, and an app that
   stops keeps its row, greyed, until the window opens again.
+- Auto-hide button in the top bar: while it is on, the window goes to the tray when you click
+  another program.
 - A channel's tooltip shows what each process runs (python.exe's script and its arguments) and
   which program started it.
 - Fixed Claude's audio flickering between one "Claude" channel and "Claude" plus

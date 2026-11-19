@@ -67,6 +67,9 @@ right-click for "Open Volume Mixer", "Start with Windows" and "Exit". Exit is th
 the program yourself. Only one copy runs: starting it again brings its window forward, also when it
 is hidden in the tray.
 
+The arrow button at the top right turns on auto-hide: the window then goes to the tray as soon as
+you click another program. Click the tray icon, set a volume, click away, and it is gone.
+
 "Start with Windows" (off until you tick it) adds a startup entry, `BarkBarkVolumeMixer` under
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, that runs `BarkBarkVolumeMixer.exe /tray`: at
 sign-in only the tray icon shows. Task Manager's Startup tab can switch it off too; the tick shows

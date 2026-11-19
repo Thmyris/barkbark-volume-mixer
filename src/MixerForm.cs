@@ -27,6 +27,10 @@ namespace BarkBarkMixer
         static extern IntPtr WindowFromPoint(Point p);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern IntPtr FindWindowW(string cls, string title);
+        [DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        static extern int GetWindowThreadProcessId(IntPtr hwnd, out int pid);
 
         // Posted by a second copy of the program to ask this one to come to the front.
         public static readonly int ShowMessage = RegisterWindowMessageW("BarkBarkVolumeMixer.Show.v1");
@@ -64,6 +68,9 @@ namespace BarkBarkMixer
         readonly LookButton lookButton;
         readonly HiddenButton hiddenButton;
         readonly NamesButton namesButton;
+        readonly AutoHideButton autoHideButton;
+        bool autoHide;   // the auto-hide button is on
+        int autoHiddenAt = Environment.TickCount - 100000;
         bool eyeShown, namesShown;   // whether those two buttons are in the top bar
         readonly Panel body = new Panel();
         readonly Panel deviceCol = new Panel();
@@ -110,6 +117,7 @@ namespace BarkBarkMixer
             lookButton = new LookButton(theme);
             hiddenButton = new HiddenButton(theme);
             namesButton = new NamesButton(theme);
+            autoHideButton = new AutoHideButton(theme);
             leftArrow = new ScrollArrow(theme, false);
             rightArrow = new ScrollArrow(theme, true);
             rowsLook = Settings.LoadRows();
@@ -127,6 +135,11 @@ namespace BarkBarkMixer
             lookButton.Click += delegate { SetLook(!rowsLook); };
             lookButton.TabIndex = 100;
             topBar.Controls.Add(lookButton);
+            autoHide = Settings.LoadAutoHide();
+            autoHideButton.On = autoHide;
+            autoHideButton.TabIndex = 101;
+            autoHideButton.Click += delegate { SetAutoHide(!autoHide); };
+            topBar.Controls.Add(autoHideButton);
             hiddenButton.Visible = false;
             hiddenButton.TabIndex = 99;
             hiddenButton.Click += delegate { SetShowHidden(!showHidden); };
@@ -342,6 +355,7 @@ namespace BarkBarkMixer
             UpdateMoveItems(order);
             lookButton.RowsShown = rowsLook;
             SetTip(lookButton, lookButton.Tip);
+            SetTip(autoHideButton, autoHideButton.Tip);
             ApplySizes();
             LayoutStrips();
             separator.Invalidate();
@@ -371,6 +385,7 @@ namespace BarkBarkMixer
             lookButton.SetTheme(theme);
             hiddenButton.SetTheme(theme);
             namesButton.SetTheme(theme);
+            autoHideButton.SetTheme(theme);
             leftArrow.SetTheme(theme);
             rightArrow.SetTheme(theme);
             tileStrip.BackColor = theme.Back;
@@ -436,7 +451,8 @@ namespace BarkBarkMixer
         {
             Size ts = DeviceTile.TileSize();
             int y = (topBar.Height - ts.Height) / 2;
-            lookButton.Location = new Point(topBar.ClientSize.Width - Px(8) - lookButton.Width, (topBar.Height - lookButton.Height) / 2);
+            autoHideButton.Location = new Point(topBar.ClientSize.Width - Px(8) - autoHideButton.Width, (topBar.Height - autoHideButton.Height) / 2);
+            lookButton.Location = new Point(autoHideButton.Left - Px(4) - lookButton.Width, autoHideButton.Top);
             int x = lookButton.Left;
             if (eyeShown) { x -= Px(4) + hiddenButton.Width; hiddenButton.Location = new Point(x, lookButton.Top); }
             if (namesShown) { x -= Px(4) + namesButton.Width; namesButton.Location = new Point(x, lookButton.Top); }
@@ -473,7 +489,7 @@ namespace BarkBarkMixer
         // The width the top bar needs to show every device tile, and the buttons.
         int TopBarWidth()
         {
-            return Px(8) + tiles.Count * TilePitch + Px(8) + lookButton.Width + Px(8) +
+            return Px(8) + tiles.Count * TilePitch + Px(8) + lookButton.Width + Px(4) + autoHideButton.Width + Px(8) +
                    (eyeShown ? hiddenButton.Width + Px(4) : 0) + (namesShown ? namesButton.Width + Px(4) : 0);
         }
 
@@ -1219,8 +1235,7 @@ namespace BarkBarkMixer
             tray.MouseDown += delegate(object s, MouseEventArgs e)
             {
                 if (e.Button != MouseButtons.Left) return;
-                inFrontAtTrayClick = Visible && WindowState != FormWindowState.Minimized &&
-                    (ActiveForm == this || unchecked(Environment.TickCount - deactivatedAt) < 500);
+                inFrontAtTrayClick = InFrontAtTrayClick();
             };
             tray.MouseClick += delegate(object s, MouseEventArgs e)
             {
@@ -1277,6 +1292,41 @@ namespace BarkBarkMixer
         {
             base.OnDeactivate(e);
             deactivatedAt = Environment.TickCount;
+            // Judged once the new window is in front; Deactivate comes before that.
+            if (autoHide) BeginInvoke((MethodInvoker)delegate { AutoHideCheck(GetForegroundWindow()); });
+        }
+
+        // The auto-hide button: remembered.
+        internal void SetAutoHide(bool on)
+        {
+            autoHide = on;
+            autoHideButton.On = on;
+            SetTip(autoHideButton, autoHideButton.Tip);
+            Settings.SaveAutoHide(on);
+        }
+
+        internal bool AutoHide { get { return autoHide; } }
+        internal AutoHideButton AutoHideButton { get { return autoHideButton; } }
+
+        // Whether a tray click starting now finds the mixer in front, so the click hides it. A
+        // mixer that just auto-hid because of this click counts: the click must not open it again.
+        internal bool InFrontAtTrayClick()
+        {
+            return Visible && WindowState != FormWindowState.Minimized &&
+                   (ActiveForm == this || unchecked(Environment.TickCount - deactivatedAt) < 500) ||
+                   unchecked(Environment.TickCount - autoHiddenAt) < 500;
+        }
+
+        // With auto-hide on, goes to the tray when a window of another program is in front. Its own
+        // windows (menus, message boxes) leave it open.
+        internal void AutoHideCheck(IntPtr foreground)
+        {
+            if (!autoHide || !Visible || WindowState == FormWindowState.Minimized || ActiveForm == this) return;
+            int pid = 0;
+            if (foreground != IntPtr.Zero) GetWindowThreadProcessId(foreground, out pid);
+            if (pid == ProcessId) return;
+            autoHiddenAt = Environment.TickCount;
+            CloseToTray();
         }
 
         // ---- requests from other copies, the install scripts and Explorer ----

@@ -26,6 +26,7 @@ static class MixerTests
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
 
     const int WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_MOUSEWHEEL = 0x20A, WM_KEYDOWN = 0x100;
     const int WM_SYSCOMMAND = 0x112, SC_CLOSE = 0xF060;
@@ -816,8 +817,31 @@ static class MixerTests
         bool reopened = Ui(delegate { return form.Visible && form.Polling; });
         Check("tray", "Esc hides it too, and Open Volume Mixer in the tray menu brings it back", escHid && reopened, ms + " ms");
 
+        // Auto-hide. The test window never takes the focus, so losing it is played by calling the
+        // check with the window now in front: the desktop's (another process) or the mixer's own.
+        IntPtr other = GetDesktopWindow();
+        string off = Ui(delegate { form.AutoHideCheck(other); return form.AutoHide + " " + form.Visible + " " + form.AutoHideButton.Visible; });
+        Check("auto-hide", "the auto-hide button is there and off at first; with it off, clicking away keeps the window", off == "False True True", "on/visible/button " + off);
+        Ui(delegate { form.AutoHideButton.PerformClick(); return 0; });
+        string on = Ui(delegate { return form.AutoHide + " " + form.AutoHideButton.On + " " + Settings.Get("autohide"); });
+        Check("auto-hide", "its button turns it on and it is remembered", on == "True True on", on);
+        bool kept = Ui(delegate { form.AutoHideCheck(h); return form.Visible; });
+        Check("auto-hide", "the mixer's own windows in front (menus, messages) keep it open", kept, "visible " + kept);
+        sw = Stopwatch.StartNew();
+        string gone = Ui(delegate { form.AutoHideCheck(other); return form.Visible + " " + form.Polling; });
+        long hideMs = sw.ElapsedMilliseconds;
+        Check("auto-hide", "another program's window in front hides it to the tray (within " + ReactionBudgetMs + " ms)",
+            gone == "False False" && hideMs <= ReactionBudgetMs, "visible/polling " + gone + ", " + hideMs + " ms");
+        bool clickHides = Ui(delegate { return form.InFrontAtTrayClick(); });
+        Check("auto-hide", "the tray click that made it hide does not open it again", clickHides, "counts as in front " + clickHides);
+        Thread.Sleep(600);
+        Ui(delegate { form.TrayClicked(form.InFrontAtTrayClick()); return 0; });
+        bool reopen = Ui(delegate { return form.Visible && form.Polling; });
+        Check("auto-hide", "a later tray click opens it again", reopen, "visible " + reopen);
+        Ui(delegate { form.SetAutoHide(false); return 0; });
+
         EventWaitHandle request;
-        bool listening = EventWaitHandle.TryOpenExisting(MixerForm.ExitEventName(Process.GetCurrentProcess().Id), out request);
+        bool listening =EventWaitHandle.TryOpenExisting(MixerForm.ExitEventName(Process.GetCurrentProcess().Id), out request);
         if (listening) request.Dispose();
         Check("tray", "it listens for the exit request the install scripts send", listening, MixerForm.ExitEventName(Process.GetCurrentProcess().Id));
     }

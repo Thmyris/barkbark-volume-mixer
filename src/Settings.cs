@@ -75,5 +75,7 @@ namespace BarkBarkMixer
 
         public static bool LoadRows() { return Get("look") == "rows"; }
         public static void SaveRows(bool rows) { Set("look", rows ? "rows" : "columns"); }
+        public static bool LoadAutoHide() { return Get("autohide") == "on"; }
+        public static void SaveAutoHide(bool on) { Set("autohide", on ? "on" : "off"); }
     }
 }

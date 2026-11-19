@@ -35,6 +35,14 @@ you disagree.
    - Left click opens it, or hides it when it is already in front. The click makes the taskbar the
      foreground window first, so "in front" means "lost the foreground less than 0.5 s before the
      click".
+   - **Auto-hide** (added at your request on 2026-11-19): a button at the right end of the top bar
+     (an arrow down onto a line, filled in while on; off at first, remembered as `autohide`).
+     While on, the window goes to the tray when another program's window takes the focus, so
+     a tray click, a volume change and a click elsewhere is the whole visit. The mixer's own
+     windows (its menus, message boxes) keep it open; that is judged after Deactivate, once the
+     new window is in front. A window that never got the focus (Windows refused it) does not
+     hide until it has had it. The tray click that made it hide counts as "in front" for 0.5 s,
+     so that click does not open it again.
    - Right-click menu: "Open Volume Mixer" (bold, the default), "Start with Windows" (a tick), and
      "Exit", in the dark or light theme. The stock tick is a black picture that would vanish on the
      dark menu, so the menu draws its own.
@@ -455,6 +463,9 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - the scroll row;
 - the tray: X and Esc hide, no polling while hidden, opening from the icon, the menu and a second
   start, and Exit;
+- auto-hide: off at first, its button turns it on and it is remembered, the mixer's own window in
+  front keeps it, another program's hides it within 100 ms, and the tray click that hid it does
+  not open it again;
 - "Start with Windows" against scratch keys: ticking, unticking, an entry for another copy, Task
   Manager's off switch. Your real startup entry is checked to be unchanged after the run;
 - the real exe started with `/tray`: no window, no second copy, opens centred when started

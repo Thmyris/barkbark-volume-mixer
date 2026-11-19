@@ -310,6 +310,31 @@ namespace BarkBarkMixer
         }
     }
 
+    // Auto-hide: while on, the window goes to the tray when another window takes the focus. An
+    // arrow down onto a tray line, filled in while it is on.
+    public sealed class AutoHideButton : ToggleButton
+    {
+        public AutoHideButton(Theme theme) : base(theme) { AccessibleName = Tip; }
+
+        public override string Tip { get { return On ? "Auto-hide is on: click to keep the window open" : "Hide to tray when you click away"; } }
+
+        protected override void DrawPicture(Graphics g)
+        {
+            float cx = Width / 2f, cy = Height / 2f, w = Px(18), stroke = Math.Max(1.5f, Px(2));
+            float top = cy - Px(9), tipY = cy + Px(3), head = Px(6), lineY = cy + Px(8);
+            using (Pen p = new Pen(theme.Text, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                g.DrawLine(p, cx, top, cx, tipY);
+                if (On)
+                    using (SolidBrush b = new SolidBrush(theme.Text))
+                        g.FillPolygon(b, new PointF[] { new PointF(cx - head, tipY - head), new PointF(cx + head, tipY - head), new PointF(cx, tipY + Px(1)) });
+                else
+                    g.DrawLines(p, new PointF[] { new PointF(cx - head, tipY - head), new PointF(cx, tipY), new PointF(cx + head, tipY - head) });
+                g.DrawLine(p, cx - w / 2, lineY, cx + w / 2, lineY);
+            }
+        }
+    }
+
     // Switches the look. It shows a small picture of the other look: three rows, or three columns.
     public sealed class LookButton : TopButton
     {
