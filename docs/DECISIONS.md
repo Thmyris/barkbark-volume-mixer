@@ -36,7 +36,7 @@ you disagree.
      foreground window first, so "in front" means "lost the foreground less than 0.5 s before the
      click".
    - **Auto-hide** (added at your request on 2026-11-19): a button at the right end of the top bar
-     (a small menu with the mouse pointer at its corner, since it makes the window act like a right-click menu; pressed while on; off at first, remembered as `autohide`).
+     (a small menu with the mouse pointer at its corner, pressed while on; off at first, remembered as `autohide`).
      While on, the window goes to the tray when another program's window takes the focus, so
      a tray click, a volume change and a click elsewhere is the whole visit. The mixer's own
      windows (its menus, message boxes) keep it open; that is judged after Deactivate, once the
