@@ -822,8 +822,30 @@ static class MixerTests
         IntPtr other = GetDesktopWindow();
         string off = Ui(delegate { form.AutoHideCheck(other); return form.AutoHide + " " + form.Visible + " " + form.AutoHideButton.Visible; });
         Check("auto-hide", "the auto-hide button is there and off at first; with it off, clicking away keeps the window", off == "False True True", "on/visible/button " + off);
-        Ui(delegate { form.AutoHideButton.PerformClick(); return 0; });
-        string on = Ui(delegate { return form.AutoHide + " " + form.AutoHideButton.On + " " + Settings.Get("autohide"); });
+        // A picture of the button off, then on, side by side (snapshot-autohide.png).
+        Bitmap pair = Ui(delegate
+        {
+            AutoHideButton btn = form.AutoHideButton;
+            Bitmap both = new Bitmap(btn.Width * 2, btn.Height);
+            using (Bitmap one = new Bitmap(btn.Width, btn.Height))
+            using (Graphics g = Graphics.FromImage(both))
+            {
+                btn.DrawToBitmap(one, new Rectangle(0, 0, one.Width, one.Height));
+                g.DrawImage(one, 0, 0);
+                btn.PerformClick();
+                btn.DrawToBitmap(one, new Rectangle(0, 0, one.Width, one.Height));
+                g.DrawImage(one, btn.Width, 0);
+            }
+            return both;
+        });
+        pair.Save(Path.Combine(outDir, "snapshot-autohide.png"));
+        bool differ = false;
+        for (int y = 0; y < pair.Height && !differ; y++)
+            for (int x = 0; x < pair.Width / 2 && !differ; x++)
+                if (pair.GetPixel(x, y).ToArgb() != pair.GetPixel(x + pair.Width / 2, y).ToArgb()) differ = true;
+        pair.Dispose();
+        Check("auto-hide", "its button looks different when on (see snapshot-autohide.png)", differ, "");
+        string on =Ui(delegate { return form.AutoHide + " " + form.AutoHideButton.On + " " + Settings.Get("autohide"); });
         Check("auto-hide", "its button turns it on and it is remembered", on == "True True on", on);
         bool kept = Ui(delegate { form.AutoHideCheck(h); return form.Visible; });
         Check("auto-hide", "the mixer's own windows in front (menus, messages) keep it open", kept, "visible " + kept);

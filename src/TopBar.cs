@@ -312,7 +312,8 @@ namespace BarkBarkMixer
 
     // Auto-hide: while on, the window works like a right-click menu: it goes to the tray when you
     // click anywhere else. So it shows a menu: a small box of lines, with the mouse pointer at its
-    // corner where it opened. Pressed while on, like the other toggles.
+    // corner where it opened. While on, the menu's outline is dashed (it goes away), and the button
+    // looks pressed like the other toggles.
     public sealed class AutoHideButton : ToggleButton
     {
         public AutoHideButton(Theme theme) : base(theme) { AccessibleName = Tip; }
@@ -326,7 +327,16 @@ namespace BarkBarkMixer
             RectangleF box = new RectangleF(cx - Px(5), cy - Px(6), Px(15), Px(16));
             using (Pen p = new Pen(theme.Text, stroke) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
             {
-                g.DrawRectangle(p, box.X, box.Y, box.Width, box.Height);
+                if (On)
+                {
+                    PointF a = new PointF(box.Left, box.Top), b = new PointF(box.Right, box.Top),
+                           c = new PointF(box.Right, box.Bottom), d = new PointF(box.Left, box.Bottom);
+                    DashedLine(g, p, a, b);
+                    DashedLine(g, p, b, c);
+                    DashedLine(g, p, d, c);
+                    DashedLine(g, p, a, d);
+                }
+                else g.DrawRectangle(p, box.X, box.Y, box.Width, box.Height);
                 for (int i = 0; i < 3; i++)
                 {
                     float y = box.Y + Px(4) + i * Px(4);
@@ -342,6 +352,21 @@ namespace BarkBarkMixer
             using (SolidBrush b = new SolidBrush(theme.Text)) g.FillPolygon(b, arrow);
             using (Pen edge = new Pen(On || hover || Focused ? theme.Hover : theme.Back, Math.Max(1f, Px(1))) { LineJoin = LineJoin.Round })
                 g.DrawPolygon(edge, arrow);
+        }
+
+        // Dashes about 3 px long, spaced so that one starts and one ends exactly at the ends: the
+        // box's corners stay whole.
+        static void DashedLine(Graphics g, Pen p, PointF from, PointF to)
+        {
+            float dx = to.X - from.X, dy = to.Y - from.Y, len = (float)Math.Sqrt(dx * dx + dy * dy);
+            float dash = Px(3);
+            int n = Math.Max(2, (int)Math.Round((len + dash) / (2 * dash)));
+            float step = (len - dash) / (n - 1);
+            for (int i = 0; i < n; i++)
+            {
+                float t0 = i * step / len, t1 = (i * step + dash) / len;
+                g.DrawLine(p, from.X + dx * t0, from.Y + dy * t0, from.X + dx * t1, from.Y + dy * t1);
+            }
         }
     }
 
