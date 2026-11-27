@@ -64,7 +64,7 @@ Get-ChildItem $out | ForEach-Object { "  {0}  ({1:N0} KB)" -f $_.Name, ($_.Lengt
 "[4/4] Publishing..."
 if ($NoPublish) { 'Not published (-NoPublish).'; return }
 $changelog = Get-Content (Join-Path $root 'CHANGELOG.md') -Raw
-$m = [regex]::Match($changelog, "(?ms)^## v?$([regex]::Escape($version))\s*\r?\n(.*?)(?=^## |\z)")
+$m = [regex]::Match($changelog, "(?ms)^## v?$([regex]::Escape($version))(?=[ \t\r\n])[^\r\n]*\r?\n(.*?)(?=^## |\z)")
 if (-not $m.Success) { throw "CHANGELOG.md has no '## $version' section for the release notes." }
 $notes = Join-Path $out 'notes.md'
 Set-Content -Path $notes -Value $m.Groups[1].Value.Trim() -Encoding UTF8

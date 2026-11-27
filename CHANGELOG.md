@@ -4,23 +4,21 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
 
 ## Unreleased
 
-- Peak caps on the meters: a segment marks the last peak and falls back down, slowly at first.
-- A tag button shows the apps' original names while you have renamed any.
-- Device tiles that don't fit scroll: small arrows at the ends, or the mouse wheel over them.
-- Drag device tiles to reorder them, or use Move left / Move right in their menu.
-- Discord gets two channels, "Discord (notifications & media)" and "Discord (voice)", side by
-  side, out of the box.
-- Auto-hide button in the top bar: while it is on, the window goes to the tray when you click
-  outside the program.
-- A channel's tooltip shows what each process runs (python.exe's script and its arguments) and
-  which program started it.
-- Three downloads: a setup that replaces the Windows volume mixer, a setup that keeps it, and the
-  standalone exe.
-- BUG FIX: Rows no longer jump while the window is open: a new app goes at the end, and an app
-  that stops keeps its row, greyed, until the window opens again.
-- BUG FIX: Claude's audio no longer flickers every second between one "Claude" channel and
-  "Claude" plus "Claude (sounds)" while claude-chime runs.
-- BUG FIX: No more thin green slits along the edge of meter segments after they go dark.
+## v1.1 - 2026-11-27
+
+- Added peak caps to the meters; they fall back slowly at first.
+- Added a tag button that shows apps' original names while any are renamed.
+- Added scrolling for device tiles that don't fit (end arrows or mouse wheel).
+- Added reordering of device tiles by drag or Move left / Move right.
+- Added an auto-hide button: the window goes to the tray when you click outside the program.
+- Added what each process runs, and which program started it, to channel tooltips.
+- Added three downloads: a setup that replaces the Windows volume mixer, a setup that keeps it,
+  and a standalone exe.
+- Changed Discord into two channels, "Discord (notifications & media)" and "Discord (voice)",
+  side by side, out of the box.
+- Fixed rows jumping while the window is open; new apps go last, stopped ones stay greyed.
+- Fixed Claude's audio flickering between one and two channels while claude-chime runs.
+- Fixed thin green slits along meter segments after they go dark.
 
 ## v1.0
 
