@@ -2046,14 +2046,6 @@ static class MixerTests
         if (Directory.Exists(root)) Directory.Delete(root, true);
         Directory.CreateDirectory(app);
         File.WriteAllText(Path.Combine(app, Updater.ExeName), "OLD BUILD");
-        byte[] zip;
-        using (MemoryStream ms = new MemoryStream())
-        {
-            using (System.IO.Compression.ZipArchive z = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
-            using (StreamWriter w = new StreamWriter(z.CreateEntry("BarkBarkVolumeMixer/" + Updater.ExeName).Open()))
-                w.Write("NEW BUILD 9.9");
-            zip = ms.ToArray();
-        }
 
         string apiBefore = Updater.ApiBase;
         Func<string> tokenBefore = Updater.TokenSource;
@@ -2069,7 +2061,7 @@ static class MixerTests
         {
             try
             {
-                gh.Files[Updater.PortableAsset] = zip;
+                gh.Files[Updater.ExeName] = Encoding.ASCII.GetBytes("NEW BUILD 9.9");
                 gh.Files[Updater.SetupAsset] = Encoding.ASCII.GetBytes("FAKE SETUP");
                 Updater.ApiBase = gh.Base;
                 Updater.TokenSource = delegate { return gh.Token; };
@@ -2103,17 +2095,17 @@ static class MixerTests
                 bool quiet = Ui(delegate { return form.PendingRelease == null && form.UpdateItem.Text == "Check for updates"; });
                 Check("updates", "Skip this version keeps the daily check quiet about it", asked == "v9.9" && skipped == "v9.9" && quiet, skipped + " " + quiet);
 
-                // "Check for updates", then "Update now", on a portable copy: the zip, the helper, the exit.
+                // "Check for updates", then "Update now", on a standalone copy: the exe, the helper, the exit.
                 answer = "update";
                 Ui(delegate { form.UpdateItem.PerformClick(); return 0; });
                 WaitUntil(delegate { return exited || said.Count > 0; }, 15000, out ms);
                 string text = script != null && File.Exists(script) ? File.ReadAllText(script) : "";
-                string newExe = Path.Combine(Path.GetTempPath(), "BarkBarkVolumeMixer-update", "new", "BarkBarkVolumeMixer", Updater.ExeName);
-                bool unpacked = File.Exists(newExe) && File.ReadAllText(newExe) == "NEW BUILD 9.9";
-                Check("updates", "Update now on a portable copy downloads and unpacks the zip, asks before closing, starts the helper and closes",
-                    exited && unpacked && confirmed != null && confirmed.Contains("9.9") && text.Contains("Get-Process -Id " + Process.GetCurrentProcess().Id) &&
-                    text.Contains("Copy-Item") && gh.Requests.Contains("/api-assets/" + Updater.PortableAsset + " auth=yes"),
-                    "exited " + exited + ", unpacked " + unpacked + ", said " + string.Join(" | ", said.ToArray()));
+                string newExe = Path.Combine(Path.GetTempPath(), "BarkBarkVolumeMixer-update", "new", Updater.ExeName);
+                bool fetched = File.Exists(newExe) && File.ReadAllText(newExe) == "NEW BUILD 9.9";
+                Check("updates", "Update now on a standalone copy downloads the new exe, asks before closing, starts the helper and closes",
+                    exited && fetched && confirmed != null && confirmed.Contains("9.9") && text.Contains("Get-Process -Id " + Process.GetCurrentProcess().Id) &&
+                    text.Contains("Copy-Item") && text.Contains(newExe) && gh.Requests.Contains("/api-assets/" + Updater.ExeName + " auth=yes"),
+                    "exited " + exited + ", fetched " + fetched + ", said " + string.Join(" | ", said.ToArray()));
 
                 // The helper itself, for real, on the scratch folder (waiting for a process that has ended).
                 int gone;

@@ -13,8 +13,7 @@ From the [latest release](https://github.com/Thmyris/barkbark-volume-mixer/relea
 
 - `BarkBarkVolumeMixer-Setup.exe`: installs it and replaces the Windows volume mixer (`sndvol`).
 - `BarkBarkVolumeMixer-Setup-KeepWindowsMixer.exe`: installs it as a program; Windows' mixer stays.
-- `BarkBarkVolumeMixer.exe`: the standalone exe, run from anywhere (also in
-  `BarkBarkVolumeMixer-Portable.zip`).
+- `BarkBarkVolumeMixer.exe`: the standalone exe, run from anywhere.
 
 Both setups install to Program Files and need admin. It checks for updates daily and says so in the
 tray, or now with "Check for updates" in the tray menu. The repository is private, so this needs
@@ -95,7 +94,7 @@ Windows" at the installed copy if it ran another (say, `bin`); `uninstall.ps1` r
 the installed one.
 
 **Releasing:** raise `Version` in `src\App.cs`, add its `CHANGELOG.md` section, commit, push, run
-`release\make_release.bat`. It builds the exe, zip and both Inno Setup 6 installers into `release\out\`
+`release\make_release.bat`. It builds the exe and both Inno Setup 6 installers into `release\out\`
 and asks before publishing GitHub release `v<version>`, which running copies then find
 (`-NoPublish` only builds).
 

@@ -737,11 +737,12 @@ namespace BarkBarkMixer
             }
         }
 
-        // Downloads the installer (installed copy) or the portable zip (unpacked) in the background.
+        // Downloads the installer (installed copy) or the new exe (standalone copy) in the background.
+        // The release has no portable zip: a standalone copy is the one exe.
         void StartUpdate(Updater.Release r)
         {
             bool installed = Updater.Installed(UpdateAppDir);
-            string name = installed ? Updater.SetupAsset : Updater.PortableAsset;
+            string name = installed ? Updater.SetupAsset : Updater.ExeName;
             Updater.Asset a = r.Find(name);
             if (a == null) { Tell("Version " + r.Version + " has no " + name + " to download."); return; }
             if (!installed && !Writable(UpdateAppDir))
@@ -758,9 +759,8 @@ namespace BarkBarkMixer
                 try
                 {
                     if (Directory.Exists(folder)) Directory.Delete(folder, true);
-                    string path = Updater.Download(a, folder, null);
-                    string newExe = null;
-                    if (!installed) newExe = Updater.UnpackPortable(path, Path.Combine(folder, "new"));
+                    string path = Updater.Download(a, installed ? folder : Path.Combine(folder, "new"), null);
+                    string newExe = installed ? null : path;
                     done = delegate { InstallUpdate(r, folder, installed ? path : null, newExe); };
                 }
                 catch (Exception ex)

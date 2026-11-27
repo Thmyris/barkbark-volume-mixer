@@ -104,7 +104,8 @@ you disagree.
       "Later", "Skip this version" (the daily check then stays quiet about it), and "Check for
       updates automatically".
     - **The update:** an installed copy downloads `BarkBarkVolumeMixer-Setup.exe`; a portable copy
-      downloads `BarkBarkVolumeMixer-Portable.zip` and unpacks it. After you agree, a PowerShell
+      downloads `BarkBarkVolumeMixer.exe` (the suite's standard is a portable zip, but this app
+      ships no zip; `MixerForm.StartUpdate` picks the asset). After you agree, a PowerShell
       helper with a small progress window starts outside the mixer's job, waits for the mixer to
       close, then runs the installer silently (`/VERYSILENT /RELAUNCH=1`; it starts the mixer
       again) or puts the new exe in place of the portable one (the old one back if that fails) and
@@ -136,7 +137,9 @@ you disagree.
       instead of the Windows volume mixer" unticked, built with `/DReplaceSndVol=0`) and the bare
       `BarkBarkVolumeMixer.exe`. Both installers have one AppId, so they install the same app, and
       Inno Setup remembers unticked options too, so an update through `-Setup.exe` keeps the
-      Windows mixer for a copy that kept it. The zip stays: a standalone exe updates from it.
+      Windows mixer for a copy that kept it.
+    - **No portable zip** (at your request, 2026-11-27): the app is one exe, so the zip only
+      wrapped it in a folder. A standalone copy's updater downloads the exe itself.
     - **The installer needs admin rights**, unlike BBVideoCutter's per-user one: the SndVol.exe
       redirect is in HKLM, and the exe Windows runs in place of a system program belongs where only
       administrators can change it (`Program Files\BarkBark Volume Mixer`). Options:
@@ -152,7 +155,7 @@ you disagree.
       (it adds the SndVol.exe redirect). The installer names the exe explicitly, so a build
       without it fails instead of making an installer with nothing in it.
     - `install.ps1` / `uninstall.ps1` still work for a copy built from source.
-    - Built and checked: the zip unpacks to the path the updater expects, and the installer
+    - Built and checked: the installer
       compiles with version 1.0. **Not run:** installing changes system settings (HKLM, Program
       Files) and needs your approval, so the installer itself is untested.
 
