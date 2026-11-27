@@ -370,6 +370,35 @@ namespace BarkBarkMixer
         }
     }
 
+    // Shows the apps that aren't playing, greyed, with sliders that set the level each app gets
+    // when it plays (AppLevels); mostly apps that only play now and then, like notifications.
+    // A bell: an outline while they are not shown, filled while they are.
+    public sealed class RestingButton : ToggleButton
+    {
+        public RestingButton(Theme theme) : base(theme) { AccessibleName = Tip; }
+
+        public override string Tip { get { return On ? "Hide apps that aren't playing" : "Show apps that aren't playing, to set their level"; } }
+
+        protected override void DrawPicture(Graphics g)
+        {
+            float cx = Width / 2f, cy = Height / 2f;
+            float top = cy - Px(9), rim = cy + Px(5), half = Px(8), shoulder = Px(5);
+            using (GraphicsPath bell = new GraphicsPath())
+            using (Pen p = new Pen(theme.Text, Math.Max(1.5f, Px(1.5f))) { LineJoin = LineJoin.Round })
+            {
+                // A dome over flaring sides and a flat rim.
+                bell.AddBezier(cx - half, rim, cx - shoulder, rim - Px(4), cx - shoulder - Px(1), top, cx, top);
+                bell.AddBezier(cx, top, cx + shoulder + Px(1), top, cx + shoulder, rim - Px(4), cx + half, rim);
+                bell.CloseFigure();
+                if (On) using (SolidBrush b = new SolidBrush(theme.Text)) g.FillPath(b, bell);
+                g.DrawPath(p, bell);
+                float r = Px(2.2f);
+                using (SolidBrush b = new SolidBrush(theme.Text)) g.FillEllipse(b, cx - r, rim + Px(1.5f), 2 * r, 2 * r);   // the clapper
+                g.DrawLine(p, cx, top - Px(2), cx, top);   // the hanger
+            }
+        }
+    }
+
     // Switches the look. It shows a small picture of the other look: three rows, or three columns.
     public sealed class LookButton : TopButton
     {

@@ -160,6 +160,7 @@ namespace BarkBarkMixer
 
         public void UserToggleMute()
         {
+            if (notPlaying) return;
             muted = !muted;
             Invalidate();
             if (MuteEdited != null) MuteEdited(this, EventArgs.Empty);
@@ -276,6 +277,21 @@ namespace BarkBarkMixer
             return rows ? new Point(PosForPercent(pct), TrackAcross) : new Point(TrackAcross, PosForPercent(pct));
         }
 
+        // An app that isn't playing (AppLevels): its icon and name greyed, no meter, the mute button
+        // off; the slider still works and sets the level the app gets when it plays.
+        public bool NotPlaying
+        {
+            get { return notPlaying; }
+            set
+            {
+                if (value == notPlaying) return;
+                notPlaying = value;
+                if (value) { pressingMute = hoverMute = false; ClearPeak(); }
+                Invalidate();
+            }
+        }
+        bool notPlaying;
+
         // A hidden item shown by the eye button: faded towards the background.
         public bool Dimmed { get { return dimmed; } set { if (value == dimmed) return; dimmed = value; Invalidate(); } }
         bool dimmed;
@@ -362,8 +378,8 @@ namespace BarkBarkMixer
             {
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 Rectangle ir = IconRect();
-                if (Enabled) g.DrawImage(icon, ir);
-                else ControlPaint.DrawImageDisabled(g, icon, ir.X, ir.Y, theme.Back);
+                if (Enabled && !notPlaying) g.DrawImage(icon, ir);
+                else DrawGreyed(g, icon, ir);
             }
 
             // Columns: two lines, broken between words. A word too long for a line would be split
@@ -376,7 +392,7 @@ namespace BarkBarkMixer
                 flags |= TextFormatFlags.HorizontalCenter | TextFormatFlags.Top;
                 flags |= WordsFit(tr.Width) ? TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl : TextFormatFlags.SingleLine;
             }
-            if (!Editing) TextRenderer.DrawText(g, title, Font, tr, Enabled ? theme.Text : theme.SubText, flags);
+            if (!Editing) TextRenderer.DrawText(g, title, Font, tr, Enabled && !notPlaying ? theme.Text : theme.SubText, flags);
             DrawGrip(g);
 
             if (!Enabled) { Dim(g); return; }
@@ -418,6 +434,14 @@ namespace BarkBarkMixer
                 (rows ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter) | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
             Rectangle mute = MuteRect();
+            if (notPlaying)
+            {
+                TextRenderer.DrawText(g, Glyph(), glyphFont, mute, Color.FromArgb(110, theme.SubText),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                Dim(g);
+                DrawFocusCue(g);
+                return;
+            }
             if (hoverMute || pressingMute)
                 using (SolidBrush b = new SolidBrush(pressingMute ? theme.Track : Blend(theme.Hover, theme.Track)))
                     FillRound(g, b, mute, Px(4));
@@ -425,10 +449,26 @@ namespace BarkBarkMixer
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
             Dim(g);
-            if (Focused && ShowFocusCues)
+            DrawFocusCue(g);
+        }
+
+        void DrawFocusCue(Graphics g)
+        {
+            if (!Focused || !ShowFocusCues) return;
+            Rectangle fr = new Rectangle(Px(2), Px(2), Width - Px(4) - 1, Height - Px(4) - 1);
+            using (Pen p = new Pen(theme.Focus, 1f) { DashStyle = DashStyle.Dot }) g.DrawRectangle(p, fr);
+        }
+
+        // The icon faded towards the background, as a disabled control's.
+        void DrawGreyed(Graphics g, Image img, Rectangle r)
+        {
+            using (System.Drawing.Imaging.ImageAttributes a = new System.Drawing.Imaging.ImageAttributes())
             {
-                Rectangle fr = new Rectangle(Px(2), Px(2), Width - Px(4) - 1, Height - Px(4) - 1);
-                using (Pen p = new Pen(theme.Focus, 1f) { DashStyle = DashStyle.Dot }) g.DrawRectangle(p, fr);
+                float[][] m = {
+                    new float[] { 0.3f, 0.3f, 0.3f, 0, 0 }, new float[] { 0.59f, 0.59f, 0.59f, 0, 0 },
+                    new float[] { 0.11f, 0.11f, 0.11f, 0, 0 }, new float[] { 0, 0, 0, 0.45f, 0 }, new float[] { 0, 0, 0, 0, 1 } };
+                a.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix(m));
+                g.DrawImage(img, r, 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, a);
             }
         }
 

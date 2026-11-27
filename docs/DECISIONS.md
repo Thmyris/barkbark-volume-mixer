@@ -30,8 +30,9 @@ you disagree.
    speaker icon, which belongs to Explorer and is unchanged. Choices I made:
    - X, Alt+F4 and Esc hide the window to the tray. "Exit" in the icon's right-click menu ends the
      program. WM_CLOSE from elsewhere (Task Manager's End task, Windows shutting down) still ends it.
-   - While hidden it does no work: polling stops, and it picks up the current state the moment it
-     opens again (tested: an app that started while it was hidden is there on open).
+   - While hidden it polls nothing: polling stops, and it picks up the current state the moment it
+     opens again (tested: an app that started while it was hidden is there on open). It only
+     answers Windows' calls when an app starts playing, to give it a saved level (item 20).
    - Left click opens it, or hides it when it is already in front. The click makes the taskbar the
      foreground window first, so "in front" means "lost the foreground less than 0.5 s before the
      click".
@@ -206,7 +207,7 @@ you disagree.
     - **Rows stay put while the window is open** (at your request, 2026-11-11: "items should
       not move relatively as more items pop in"). A new channel goes at the end, even when its
       saved place is higher up, and the window grows from its top left corner instead of its
-      centre. A channel that ends keeps its row, greyed and without a slider; if it comes back
+      centre. A channel that ends keeps its row, greyed, its slider still working (item 20); if it comes back
       (the same channel, or one with the same name) it takes that row again. Everything takes
       its saved place, and greyed rows go, when the window opens again, and when you move,
       hide or show a channel or show another device. One cost: Discord's voice channel, when
@@ -449,6 +450,31 @@ you disagree.
     disconnected) but the endpoint store (`HKLM\...\MMDevices\Audio\Capture`) still has, so that
     store is what's checked.
 
+20. **Levels for apps that aren't playing** (at your request, 2026-11-27: an app that only shows
+    while a sound plays, like a notification, can't be set in time; "if user changes them the
+    program writes a rule that that program should be that volume level forever until user
+    changes it again, even if its not alive"). `src\AppLevels.cs`, `src\SessionWatch.cs`.
+    - **Where you set it:** the greyed row of an app that ended keeps a working slider. The bell
+      button (top right, remembered as `resting`) shows every other app the mixer has met that
+      isn't playing now, greyed, after the playing ones. Moving either slider saves the level as
+      `level.<app>|<role>`. Mute does nothing on these rows; their menu has only "Forget this app",
+      which takes the app and its level away.
+    - **The app:** known by its own name and role, as renamed and hidden apps are (`Mixer.AppKey`),
+      so it holds across restarts and updates. Every app the mixer meets is noted as
+      `app.<app>|<role>=<last level>\t<name>\t<icon>`; that is the bell's list.
+    - **Applying it:** Windows calls the mixer whenever any app opens a session on any output
+      device (`IAudioSessionNotification`; `IMMNotificationClient` brings new devices in). The
+      window then lists that device's channels with a mixer of its own, named exactly as the window
+      names them, and gives the new session its app's level. Nothing polls, so it also works while
+      the window is in the tray. Measured: about 50 ms from Windows' call to the level being set,
+      one look at the device about 15 ms. A session without a name is looked at again (10 ms to 1 s),
+      since apps often name it just after opening it, which can change which app it is. Windows
+      itself also remembers an app's last level for its next session, so after the first time the
+      sound starts at the saved level from its first sample.
+    - **While it plays,** moving its slider also changes its saved level, so the saved level never
+      fights you. Apps without a saved level are left as they are.
+    - Only new sessions get the level: an app already playing when the mixer starts keeps its own.
+
 ## Found on your machine
 
 - **A native leak in the obvious design.** Windows hands back the same COM object for a session
@@ -498,6 +524,11 @@ Verified by `tests\run_tests.ps1` (all passing), against the real audio stack:
 - rows staying put while the window is open: an ended app's row greyed in place, taken back when
   the app returns, a new app at the end though saved first, the window not moving, and the
   saved order with no greyed rows after closing to the tray and opening again;
+- levels for apps that aren't playing: a greyed row's slider saving a level (its mute doing
+  nothing), the app getting it when it plays again while the window is in the tray with nothing
+  polling (within 100 ms of Windows' call), its live slider changing the saved level, the bell
+  button's greyed rows (`tests\out\snapshot-bell.png`, `snapshot-resting.png`), the app taking its
+  bell row when it plays, and "Forget this app" leaving it at its own level after;
 - hiding a device and an app (kept across the app starting again), the eye button showing them
   dimmed with "Show", and going when nothing is hidden (`tests\out\snapshot-hidden.png`);
 - reordering apps: a new app at the end, the menu's Move items (disabled at the ends, up/down in

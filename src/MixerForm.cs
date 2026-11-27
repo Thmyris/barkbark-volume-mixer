@@ -69,6 +69,8 @@ namespace BarkBarkMixer
         readonly HiddenButton hiddenButton;
         readonly NamesButton namesButton;
         readonly AutoHideButton autoHideButton;
+        readonly RestingButton restingButton;
+        bool showResting;   // the bell button is on: apps that aren't playing show, greyed (AppLevels)
         bool autoHide;   // the auto-hide button is on
         int autoHiddenAt = Environment.TickCount - 100000;
         bool eyeShown, namesShown;   // whether those two buttons are in the top bar
@@ -98,6 +100,12 @@ namespace BarkBarkMixer
         // greyed row, and each row's order key lets a channel coming back take its row again.
         readonly HashSet<ChannelStrip> ended = new HashSet<ChannelStrip>();
         readonly Dictionary<ChannelStrip, string> stripOrderKey = new Dictionary<ChannelStrip, string>();
+        // Rows of apps that aren't playing, shown by the bell button, and every row's app (AppLevels).
+        readonly HashSet<ChannelStrip> resting = new HashSet<ChannelStrip>();
+        readonly Dictionary<ChannelStrip, string> stripAppKey = new Dictionary<ChannelStrip, string>();
+        readonly Dictionary<string, string> appKeys = new Dictionary<string, string>();   // Mixer.AppKey by channel key and name
+        bool restingHiddenAny;   // a hidden app is among the ones that aren't playing
+        const string RestingPrefix = "resting:";
         bool arrange = true;     // the next SyncStrips puts the channels in the saved order
         string syncedDevice;     // the device SyncStrips last showed
         readonly Dictionary<Control, string> tipText = new Dictionary<Control, string>();
@@ -118,6 +126,7 @@ namespace BarkBarkMixer
             hiddenButton = new HiddenButton(theme);
             namesButton = new NamesButton(theme);
             autoHideButton = new AutoHideButton(theme);
+            restingButton = new RestingButton(theme);
             leftArrow = new ScrollArrow(theme, false);
             rightArrow = new ScrollArrow(theme, true);
             rowsLook = Settings.LoadRows();
@@ -140,6 +149,11 @@ namespace BarkBarkMixer
             autoHideButton.TabIndex = 101;
             autoHideButton.Click += delegate { SetAutoHide(!autoHide); };
             topBar.Controls.Add(autoHideButton);
+            showResting = Settings.Get("resting") == "on";
+            restingButton.On = showResting;
+            restingButton.TabIndex = 97;
+            restingButton.Click += delegate { SetShowResting(!showResting); };
+            topBar.Controls.Add(restingButton);
             hiddenButton.Visible = false;
             hiddenButton.TabIndex = 99;
             hiddenButton.Click += delegate { SetShowHidden(!showHidden); };
@@ -356,6 +370,7 @@ namespace BarkBarkMixer
             lookButton.RowsShown = rowsLook;
             SetTip(lookButton, lookButton.Tip);
             SetTip(autoHideButton, autoHideButton.Tip);
+            SetTip(restingButton, restingButton.Tip);
             ApplySizes();
             LayoutStrips();
             separator.Invalidate();
@@ -386,6 +401,7 @@ namespace BarkBarkMixer
             hiddenButton.SetTheme(theme);
             namesButton.SetTheme(theme);
             autoHideButton.SetTheme(theme);
+            restingButton.SetTheme(theme);
             leftArrow.SetTheme(theme);
             rightArrow.SetTheme(theme);
             tileStrip.BackColor = theme.Back;
@@ -418,6 +434,7 @@ namespace BarkBarkMixer
             base.OnHandleCreated(e);
             theme.ApplyTitleBar(Handle);
             if (exitEvent == null) ListenForExitRequest();
+            if (watch == null) StartSessionWatch();
         }
 
         // A hidden start still makes the window's handle, so a second start (ShowMessage), Explorer's
@@ -453,7 +470,8 @@ namespace BarkBarkMixer
             int y = (topBar.Height - ts.Height) / 2;
             autoHideButton.Location = new Point(topBar.ClientSize.Width - Px(8) - autoHideButton.Width, (topBar.Height - autoHideButton.Height) / 2);
             lookButton.Location = new Point(autoHideButton.Left - Px(4) - lookButton.Width, autoHideButton.Top);
-            int x = lookButton.Left;
+            restingButton.Location = new Point(lookButton.Left - Px(4) - restingButton.Width, lookButton.Top);
+            int x = restingButton.Left;
             if (eyeShown) { x -= Px(4) + hiddenButton.Width; hiddenButton.Location = new Point(x, lookButton.Top); }
             if (namesShown) { x -= Px(4) + namesButton.Width; namesButton.Location = new Point(x, lookButton.Top); }
             tileStrip.SetBounds(Px(8), y, Math.Max(0, x - Px(16)), ts.Height);
@@ -489,7 +507,7 @@ namespace BarkBarkMixer
         // The width the top bar needs to show every device tile, and the buttons.
         int TopBarWidth()
         {
-            return Px(8) + tiles.Count * TilePitch + Px(8) + lookButton.Width + Px(4) + autoHideButton.Width + Px(8) +
+            return Px(8) + tiles.Count * TilePitch + Px(8) + restingButton.Width + Px(4) + lookButton.Width + Px(4) + autoHideButton.Width + Px(8) +
                    (eyeShown ? hiddenButton.Width + Px(4) : 0) + (namesShown ? namesButton.Width + Px(4) : 0);
         }
 
@@ -606,6 +624,10 @@ namespace BarkBarkMixer
             tray.Dispose();   // takes the icon off the taskbar now, not when the pointer next passes it
             Application.RemoveMessageFilter(this);
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+            scanTimer.Stop();
+            pendingScans.Clear();
+            if (watch != null) { watch.Dispose(); watch = null; }
+            if (scanner != null) { scanner.Dispose(); scanner = null; }
             mixer.Dispose();
             base.OnFormClosed(e);
         }
@@ -618,6 +640,7 @@ namespace BarkBarkMixer
                 timer.Dispose();
                 gainTimer.Dispose();
                 updateTimer.Dispose();
+                scanTimer.Dispose();
                 tips.Dispose();
                 tray.Dispose();
                 trayMenu.Dispose();
@@ -1112,7 +1135,7 @@ namespace BarkBarkMixer
         // The eye button: there while something is hidden; it turns itself off when nothing is.
         void UpdateHiddenButton()
         {
-            bool any = mixer.Groups.Exists(delegate(AppGroup g) { return g.Hidden; });
+            bool any = restingHiddenAny || mixer.Groups.Exists(delegate(AppGroup g) { return g.Hidden; });
             HashSet<string> devices = HiddenDevices();
             foreach (DeviceInfo d in mixer.Devices) any |= devices.Contains(d.Id);
             if (!any && showHidden) SetShowHidden(false);
@@ -1152,6 +1175,39 @@ namespace BarkBarkMixer
             namesButton.On = on;
             SetTip(namesButton, namesButton.Tip);
             SyncStrips();
+        }
+
+        // The bell button: remembered.
+        internal void SetShowResting(bool on)
+        {
+            if (on == showResting) return;
+            showResting = on;
+            restingButton.On = on;
+            SetTip(restingButton, restingButton.Tip);
+            Settings.Set("resting", on ? "on" : "off");
+            arrange = true;
+            SyncStrips();
+            Refit();
+        }
+
+        internal bool ShowResting { get { return showResting; } }
+        internal RestingButton RestingSwitch { get { return restingButton; } }
+        internal bool Resting(ChannelStrip s) { return resting.Contains(s); }
+        internal string AppKeyOfStrip(ChannelStrip s) { string k; return stripAppKey.TryGetValue(s, out k) ? k : null; }
+
+        // "Forget": the app and its saved level go; its greyed row too.
+        internal void ForgetApp(ChannelStrip s)
+        {
+            string app;
+            if (!s.NotPlaying || !stripAppKey.TryGetValue(s, out app)) return;
+            AppLevels.Forget(app);
+            string key = s.Tag as string;
+            if (key != null && strips.ContainsKey(key) && ReferenceEquals(strips[key], s)) RemoveStrip(key);
+            order.Remove(s);
+            for (int i = 0; i < order.Count; i++) order[i].TabIndex = i;
+            SyncStrips();
+            LayoutStrips();
+            Refit(true);
         }
 
         internal void SetShowHidden(bool on)
@@ -1329,6 +1385,117 @@ namespace BarkBarkMixer
             CloseToTray();
         }
 
+        // ---- saved levels, put on an app the moment it starts playing (AppLevels) ----
+        // Windows says when any app opens a session on any output device (SessionWatch); the window
+        // then lists that device's channels the way it shows them (a Mixer of its own, so the shown
+        // device is left alone), notes every app it meets, and gives the new session its app's saved
+        // level. It works the same while the window is in the tray: nothing polls, Windows calls in.
+        // An app may name its session just after opening it, which can change which app it is, so
+        // a new session without a name is looked at again a few times.
+
+        SessionWatch watch;
+        Mixer scanner;
+        readonly Timer scanTimer = new Timer { Interval = 10 };
+        sealed class PendingScan { public string Device, Session; public long Since; public int Tries, Due; }
+        readonly List<PendingScan> pendingScans = new List<PendingScan>();
+        static readonly int[] LookAgainMs = { 10, 20, 40, 80, 250, 1000 };
+
+        // For the tests: how long the last saved level took to reach its session, from Windows'
+        // call, and how many sessions got one.
+        internal double LastLevelMs = -1, LastScanMs = -1;
+        internal int LevelsApplied;
+        internal SessionWatch SessionWatcher { get { return watch; } }
+
+        void StartSessionWatch()
+        {
+            try
+            {
+                watch = new SessionWatch(
+                    delegate(string device, string session)
+                    {
+                        long since = System.Diagnostics.Stopwatch.GetTimestamp();
+                        OnUi(delegate { SessionCreated(device, session, since); });
+                    },
+                    delegate { OnUi(delegate { if (watch != null) watch.Sync(); }); });
+                watch.Sync();
+                scanTimer.Tick += delegate { RunScans(); };
+            }
+            catch (Exception ex) { Log.Write(ex); }
+        }
+
+        // Runs on the window's thread; dropped while it closes.
+        void OnUi(MethodInvoker m)
+        {
+            try { if (IsHandleCreated && !IsDisposed) BeginInvoke(m); }
+            catch (InvalidOperationException) { }
+        }
+
+        void SessionCreated(string device, string session, long since)
+        {
+            if (watch == null) return;
+            pendingScans.Add(new PendingScan { Device = device, Session = session, Since = since, Due = Environment.TickCount });
+            RunScans();
+        }
+
+        void RunScans()
+        {
+            int now = Environment.TickCount;
+            foreach (PendingScan p in pendingScans.ToArray())
+            {
+                if (unchecked(p.Due - now) > 0) continue;
+                pendingScans.Remove(p);
+                bool again;
+                try { again = Scan(p); }
+                catch (Exception ex) { Log.Write(ex); again = false; }
+                if (again && p.Tries < LookAgainMs.Length)
+                {
+                    p.Due = Environment.TickCount + LookAgainMs[p.Tries++];
+                    pendingScans.Add(p);
+                }
+            }
+            scanTimer.Enabled = pendingScans.Count > 0 && watch != null;
+        }
+
+        // True when the session should be looked at again.
+        bool Scan(PendingScan p)
+        {
+            if (watch == null) return false;
+            if (scanner == null) scanner = new Mixer(true);
+            System.Diagnostics.Stopwatch took = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                bool again = true;
+                foreach (AppGroup g in scanner.Scan(p.Device))
+                {
+                    string app = Mixer.AppKey(g);
+                    Session s = g.Sessions.Find(delegate(Session x) { return x.InstanceId == p.Session; });
+                    if (s == null)
+                    {
+                        if (app != null) AppLevels.Remember(app, g.Original, g.IconSource, -1f);
+                        continue;
+                    }
+                    float level;
+                    bool mute;
+                    if (app != null && AppLevels.TryGet(app, out level))
+                    {
+                        s.SetVolume(level);
+                        LastLevelMs = (System.Diagnostics.Stopwatch.GetTimestamp() - p.Since) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                        LevelsApplied++;
+                        AppLevels.Remember(app, g.Original, g.IconSource, level);
+                        return false;
+                    }
+                    if (app != null) AppLevels.Remember(app, g.Original, g.IconSource, s.Read(out level, out mute) ? level : -1f);
+                    again = s.DisplayName.Length == 0;   // a name may still come
+                }
+                return again;   // not listed yet, or no name yet
+            }
+            finally
+            {
+                scanner.CloseScan();
+                LastScanMs = took.Elapsed.TotalMilliseconds;
+            }
+        }
+
         // ---- requests from other copies, the install scripts and Explorer ----
 
         // install.ps1 and uninstall.ps1 set this event to make the copy with that process id exit.
@@ -1495,22 +1662,36 @@ namespace BarkBarkMixer
             syncedDevice = device;
             HashSet<string> live = new HashSet<string>();
             List<ChannelStrip> next = new List<ChannelStrip>();
+            HashSet<string> playing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool anyRenamed = false;
             foreach (AppGroup g in mixer.Groups)
             {
+                string app = AppKeyOf(g);
+                if (app != null)
+                {
+                    playing.Add(app);
+                    AppLevels.Remember(app, g.Original, g.IconSource, -1f);
+                }
                 if (g.Hidden && !showHidden) continue;
                 live.Add(g.Key);
                 ChannelStrip s;
                 if (!strips.TryGetValue(g.Key, out s))
                 {
+                    // The row it had: greyed since it ended, or shown by the bell button.
                     s = keep ? EndedRowOf(Mixer.OrderKey(g)) : null;
+                    if (s == null && app != null) s = RestingRowOf(app);
                     if (s != null) strips.Remove((string)s.Tag);
                     else s = NewStrip(g.Key);
                     s.Tag = g.Key;
                     strips[g.Key] = s;
                 }
                 ended.Remove(s);
+                resting.Remove(s);
                 s.Enabled = true;
+                s.NotPlaying = false;
+                s.Reorderable = true;
+                if (app != null) stripAppKey[s] = app;
+                else stripAppKey.Remove(s);
                 stripOrderKey[s] = Mixer.OrderKey(g);
                 anyRenamed |= g.Name != g.Original;
                 s.SetTitle(showOriginal ? g.Original : g.Name);
@@ -1525,30 +1706,75 @@ namespace BarkBarkMixer
                 next.Add(s);
             }
 
+            // The bell button: every other app the mixer has met, greyed, after the ones playing.
+            restingHiddenAny = false;
+            if (showResting)
+            {
+                HashSet<string> taken = new HashSet<string>(playing, StringComparer.OrdinalIgnoreCase);
+                // Greyed rows of apps that ended stay only while the rows are kept as they are.
+                if (keep) foreach (ChannelStrip e in ended)
+                {
+                    string k;
+                    if (stripAppKey.TryGetValue(e, out k)) taken.Add(k);
+                }
+                foreach (AppLevels.Known k in AppLevels.All())
+                {
+                    if (taken.Contains(k.Key)) continue;
+                    bool hidden = Settings.Get("hide." + k.Key) != null;
+                    restingHiddenAny |= hidden;
+                    if (hidden && !showHidden) continue;
+                    string key = RestingPrefix + k.Key;
+                    live.Add(key);
+                    ChannelStrip s;
+                    if (!strips.TryGetValue(key, out s))
+                    {
+                        s = NewStrip(key);
+                        strips[key] = s;
+                    }
+                    resting.Add(s);
+                    stripAppKey[s] = k.Key;
+                    stripOrderKey[s] = k.Name;
+                    s.Enabled = true;
+                    s.NotPlaying = true;
+                    s.Reorderable = false;
+                    s.Dimmed = hidden;
+                    string custom = Settings.Get("name." + k.Key);
+                    bool renamed = !string.IsNullOrEmpty(custom);
+                    anyRenamed |= renamed;
+                    string title = showOriginal || !renamed ? k.Name : custom;
+                    s.SetTitle(title);
+                    if (s.ContextMenuStrip == null) s.ContextMenuStrip = ChannelMenu(s, false);
+                    s.SetIcon(icons.Get(k.Icon.Length > 0 ? k.Icon : "exe:", iconSize));
+                    SetTip(s, RestingTip(title));
+                    s.SetState(Pct(AppLevels.Shown(k.Key)), false);
+                    next.Add(s);
+                }
+            }
+
             List<string> gone = new List<string>();
             foreach (KeyValuePair<string, ChannelStrip> kv in strips) if (!live.Contains(kv.Key)) gone.Add(kv.Key);
             foreach (string key in gone)
             {
                 ChannelStrip s = strips[key];
-                if (keep && order.Contains(s))
+                bool wasResting = resting.Contains(s);
+                string app;
+                bool hasApp = stripAppKey.TryGetValue(s, out app);
+                // A playing app's last level is the one it is shown with while it isn't playing.
+                if (!wasResting && !ended.Contains(s) && hasApp) AppLevels.RememberLevel(app, s.Percent / 100f);
+                if (!wasResting && keep && order.Contains(s))
                 {
-                    // Ended: the row stays, greyed and without a slider, until the rows are arranged.
+                    // Ended: the row stays, greyed, until the rows are arranged. Its slider still
+                    // works: it sets the level the app gets when it plays again.
                     if (ended.Add(s))
                     {
                         if (renaming == s) EndRename(false);
-                        s.Enabled = false;
-                        s.ClearPeak();
+                        s.NotPlaying = true;
+                        s.Reorderable = false;
+                        SetTip(s, RestingTip(s.Title));
                     }
                     continue;
                 }
-                strips.Remove(key);
-                ended.Remove(s);
-                stripOrderKey.Remove(s);
-                tipText.Remove(s);
-                tips.SetToolTip(s, null);
-                viewport.Controls.Remove(s);
-                DropMenu(s);
-                s.Dispose();
+                RemoveStrip(key);
             }
 
             if (keep)
@@ -1573,6 +1799,43 @@ namespace BarkBarkMixer
             for (int i = 0; i < order.Count; i++) order[i].TabIndex = i;
             LayoutStrips();
             Refit(keep);
+        }
+
+        void RemoveStrip(string key)
+        {
+            ChannelStrip s = strips[key];
+            strips.Remove(key);
+            ended.Remove(s);
+            resting.Remove(s);
+            stripOrderKey.Remove(s);
+            stripAppKey.Remove(s);
+            tipText.Remove(s);
+            tips.SetToolTip(s, null);
+            viewport.Controls.Remove(s);
+            DropMenu(s);
+            s.Dispose();
+        }
+
+        static string RestingTip(string name) { return name + "\nNot playing. It gets this level when it plays."; }
+
+        // Mixer.AppKey, worked out once per channel and name (it may read the process's modules).
+        string AppKeyOf(AppGroup g)
+        {
+            string k = g.Key + "\n" + g.BaseName, app;
+            if (appKeys.TryGetValue(k, out app)) return app;
+            if (appKeys.Count >= 512) appKeys.Clear();
+            return appKeys[k] = Mixer.AppKey(g);
+        }
+
+        // The row the bell button shows for this app while it isn't playing.
+        ChannelStrip RestingRowOf(string app)
+        {
+            foreach (ChannelStrip s in resting)
+            {
+                string k;
+                if (stripAppKey.TryGetValue(s, out k) && string.Equals(k, app, StringComparison.OrdinalIgnoreCase)) return s;
+            }
+            return null;
         }
 
         // The first greyed row of a channel that ended with this order key.
@@ -1622,7 +1885,29 @@ namespace BarkBarkMixer
                 items.Add(new ToolStripSeparator());
                 items.Add(new ToolStripMenuItem("Windows sounds", null, delegate { OpenControlPanel("mmsys.cpl,,sounds"); }));
             }
-            return NewMenu(items.ToArray());
+            // An app that isn't playing has only this.
+            ToolStripMenuItem forget = new ToolStripMenuItem("Forget this app", null, delegate { ForgetApp(s); });
+            forget.Name = "forget";
+            forget.ToolTipText = "Removes it from here, with its saved level";
+            items.Add(forget);
+            ContextMenuStrip m = NewMenu(items.ToArray());
+            m.Opening += delegate { MenuFor(s); };
+            return m;
+        }
+
+        // A channel's menu as it opens: an app that isn't playing has only "Forget this app".
+        // Returns the items it shows.
+        internal List<string> MenuFor(ChannelStrip s)
+        {
+            List<string> shown = new List<string>();
+            if (s.ContextMenuStrip == null) return shown;
+            bool idle = s.NotPlaying;
+            foreach (ToolStripItem i in s.ContextMenuStrip.Items)
+            {
+                i.Available = (i.Name == "forget") == idle;
+                if (i.Available && !(i is ToolStripSeparator)) shown.Add(i.Text);
+            }
+            return shown;
         }
 
         // ---- renaming a channel ----
@@ -1695,11 +1980,23 @@ namespace BarkBarkMixer
             s.Tag = key;
             s.VolumeEdited += delegate
             {
+                float level = s.Percent / 100f;
+                string app;
+                bool known = stripAppKey.TryGetValue(s, out app);
+                if (s.NotPlaying)
+                {
+                    // Not playing: the level it gets every time it plays.
+                    if (known) AppLevels.Set(app, level);
+                    return;
+                }
                 AppGroup g = GroupFor(s);
-                if (g != null) g.SetVolume(s.Percent / 100f);
+                if (g == null) return;
+                g.SetVolume(level);
+                if (known && AppLevels.Has(app)) AppLevels.Set(app, level);   // a saved level follows the slider
             };
             s.MuteEdited += delegate
             {
+                if (s.NotPlaying) return;
                 AppGroup g = GroupFor(s);
                 if (g != null) g.SetMute(s.Muted);
             };

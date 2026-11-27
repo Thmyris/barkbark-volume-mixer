@@ -29,6 +29,10 @@ the GitHub CLI signed in (`gh auth login`).
 - **Always current:** apps appear within about 0.25 s and leave when they exit; nothing is cached
   from events, so a missed notification can't leave a stale or missing slider. While the window is
   open nothing moves: new apps go last, stopped ones stay greyed until it reopens.
+- **Apps that aren't playing:** a greyed row's slider still works. It sets the level the app gets
+  every time it plays again, even while the window is in the tray. The bell button shows every app
+  that isn't playing, so one that only plays now and then (a notification) can be set any time.
+  Right-click one to forget it.
 - **Grouping:** sessions with the same grouping GUID share a channel, as do an app and a same-named
   helper it started (WhatsApp Desktop, `whatsapp volume mixer watcher` sliders). Other same-named
   channels get what they play ("Discord (voice)"), else a number ("mpv (2)"). Discord's two
@@ -56,7 +60,7 @@ the GitHub CLI signed in (`gh auth login`).
 - **Keyboard:** Tab between channels and tiles. Arrows along the slider ±1 (Up/Down in columns,
   Right/Left in rows), PageUp/PageDown ±10, Home 100, End 0, M or Space mute, other arrows next
   channel, Esc closes.
-- **Tray:** closing (X, Alt+F4, Esc) hides it to the tray, where it does no work. Click the icon to
+- **Tray:** closing (X, Alt+F4, Esc) hides it to the tray, where nothing polls. Click the icon to
   open or hide it; right-click for "Open Volume Mixer", "Start with Windows" and "Exit" (the only
   way to end it). Only one copy runs; starting another brings it forward.
 - **Auto-hide** (menu button, top right): the window goes to the tray when you click outside
@@ -130,6 +134,8 @@ including making a running copy exit. Pictures of the window and tray menu land 
 | `src\ChannelStrip.cs` | one channel: slider, meter, mute, input |
 | `src\MixerForm.cs` | the window, its looks and tray icon |
 | `src\TopBar.cs` | device tiles, scroll arrows, top-bar buttons |
+| `src\AppLevels.cs` | levels for apps that aren't playing, and the apps the mixer has met |
+| `src\SessionWatch.cs` | Windows' calls when an app starts playing or a device comes |
 | `src\Startup.cs` | "Start with Windows" |
 | `src\Theme.cs` | dark/light colors, accent, dark title bar |
 | `src\Program.cs` | entry point, single-copy hand-over |

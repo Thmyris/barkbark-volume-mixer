@@ -129,6 +129,7 @@ static class MixerTests
             Step("reorder", TestReorder);
             Step("grouping", TestGroupingSettles);
             Step("rows stay", TestRowsStay);
+            Step("levels", TestAppLevels);
             Step("open app", TestOpenApp);
             Step("rename", TestRename);
             Step("original names", TestOriginalNames);
@@ -1831,9 +1832,9 @@ static class MixerTests
             string before = places();
 
             StopProbe("SB");
-            bool greyed = WaitUntil(delegate { return Ui(delegate { return form.Ended(sb) && !sb.IsDisposed && !sb.Enabled; }); }, 3000, out ms);
+            bool greyed = WaitUntil(delegate { return Ui(delegate { return form.Ended(sb) && !sb.IsDisposed && sb.NotPlaying && sb.Enabled; }); }, 3000, out ms);
             string after = places();
-            Check("rows stay", "an app that ends keeps its row, greyed, and no row moves", greyed && after == before,
+            Check("rows stay", "an app that ends keeps its row, greyed (its slider still works), and no row moves", greyed && after == before,
                 "greyed " + greyed + " | " + before + " -> " + after);
 
             int b2 = StartProbe("SB", "BVM Stay B", Guid.Empty);
@@ -1873,6 +1874,164 @@ static class MixerTests
             foreach (string t in new string[] { "SA", "SB", "SC", "SD" }) StopProbe(t);
         }
     }
+
+    // Levels for apps that aren't playing (AppLevels): set on a greyed row or on the bell button's
+    // rows, given to the app each time it starts playing, also while the window is in the tray.
+    static void TestAppLevels()
+    {
+        const string name = "BVM Level Probe";
+        string key = null;
+        long ms;
+        try
+        {
+            Ui(delegate { form.SetShowResting(false); return 0; });
+            int p = StartProbe("LV", name, Guid.Empty);
+            WaitUntil(delegate { return StripOf(p) != null; }, 3000, out ms);
+            Ui(delegate { form.ArrangeRows(); return 0; });
+            ChannelStrip row = StripOf(p);
+            key = Ui(delegate { return form.AppKeyOfStrip(row); });
+            Ui(delegate { AppLevels.Forget(key); form.PollNow(); return 0; });   // a clean start
+            bool met = Ui(delegate { return AppLevels.Get(key) != null; });
+            Check("levels", "a playing app is remembered, known by its name", key == name + "|" && met, key + " remembered " + met);
+
+            // It stops: its greyed row's slider sets the level it gets from now on; mute does nothing.
+            StopProbe("LV");
+            bool greyed = WaitUntil(delegate { return Ui(delegate { return form.Ended(row) && row.NotPlaying && row.Enabled; }); }, 3000, out ms);
+            string set = Ui(delegate
+            {
+                row.UserSetPercent(30);
+                row.UserToggleMute();
+                float l;
+                return AppLevels.TryGet(key, out l) + " " + Pct(l) + " " + row.Muted;
+            });
+            Check("levels", "a greyed row's slider saves a level for the app, and its mute does nothing", greyed && set == "True 30 False", "greyed " + greyed + ", saved/level/muted " + set);
+
+            // In the tray, nothing polls; Windows says when the app plays again, and it gets 30%.
+            WaitUntil(delegate { return !Independent.Running(p); }, 5000, out ms);
+            int before = Ui(delegate { form.CloseToTray(); return form.LevelsApplied; });
+            int p2 = StartProbe("LV", name, Guid.Empty);
+            bool applied = WaitUntil(delegate { return Math.Abs(Independent.Volume(p2) - 0.30f) < 0.005f; }, 3000, out ms);
+            string hidden = Ui(delegate { return form.Visible + " " + form.Polling + " " + (form.LevelsApplied - before); });
+            double took = Ui(delegate { return form.LastLevelMs; });
+            Check("levels", "playing again while the window is in the tray, it gets its saved level, with no polling",
+                applied && hidden == "False False 1", "level " + Independent.Volume(p2) + ", visible/polling/applied " + hidden + ", " + took.ToString("0") + " ms after Windows' call");
+            double scanMs = Ui(delegate { return form.LastScanMs; });
+            Check("levels", "the saved level reaches the new session within 100 ms of Windows' call", took >= 0 && took < 100, took.ToString("0.0") + " ms; one look at the device takes " + scanMs.ToString("0.0") + " ms");
+
+            // Opened, playing: the slider shows 30, and moving it changes the saved level too.
+            string live = Ui(delegate
+            {
+                form.TrayClicked(false);
+                ChannelStrip s = StripOf(p2);
+                int shown = s != null ? s.Percent : -1;
+                if (s != null) s.UserSetPercent(50);
+                float l;
+                AppLevels.TryGet(key, out l);
+                return shown + " " + Pct(l) + " " + Pct(Independent.Volume(p2));
+            });
+            Check("levels", "while it plays, its slider shows the level, and moving it changes the saved level as well", live == "30 50 50", "shown/saved/level " + live);
+
+            // The bell button: an app that isn't playing shows, greyed, with its level; setting it saves it.
+            StopProbe("LV");
+            WaitUntil(delegate { return !Independent.Running(p2); }, 5000, out ms);
+            Ui(delegate { form.PollNow(); return 0; });
+            Bitmap pair = Ui(delegate
+            {
+                RestingButton btn = form.RestingSwitch;
+                Bitmap both = new Bitmap(btn.Width * 2, btn.Height);
+                using (Bitmap one = new Bitmap(btn.Width, btn.Height))
+                using (Graphics g = Graphics.FromImage(both))
+                {
+                    btn.DrawToBitmap(one, new Rectangle(0, 0, one.Width, one.Height));
+                    g.DrawImage(one, 0, 0);
+                    btn.PerformClick();
+                    btn.DrawToBitmap(one, new Rectangle(0, 0, one.Width, one.Height));
+                    g.DrawImage(one, btn.Width, 0);
+                }
+                return both;
+            });
+            pair.Save(Path.Combine(outDir, "snapshot-bell.png"));
+            bool differ = false;
+            for (int y = 0; y < pair.Height && !differ; y++)
+                for (int x = 0; x < pair.Width / 2 && !differ; x++)
+                    if (pair.GetPixel(x, y).ToArgb() != pair.GetPixel(x + pair.Width / 2, y).ToArgb()) differ = true;
+            pair.Dispose();
+            ChannelStrip rest = null;
+            string bell = Ui(delegate
+            {
+                rest = form.Strips.Find(delegate(ChannelStrip x) { return form.Resting(x) && form.AppKeyOfStrip(x) == key; });
+                return form.ShowResting + " " + Settings.Get("resting") + " " + (rest != null) + " " + (rest != null ? rest.NotPlaying + " " + rest.Percent + " " + rest.Title : "");
+            });
+            Check("levels", "the bell button shows apps that aren't playing, greyed, with their level, and is remembered (snapshot-bell.png)",
+                differ && bell == "True on True True 50 " + name, "differ " + differ + ", " + bell);
+            Ui(delegate
+            {
+                using (Bitmap shot = new Bitmap(form.Width, form.Height))
+                {
+                    form.DrawToBitmap(shot, new Rectangle(0, 0, shot.Width, shot.Height));
+                    shot.Save(Path.Combine(outDir, "snapshot-resting.png"));
+                }
+                return 0;
+            });
+            string fromBell = Ui(delegate
+            {
+                rest.UserSetPercent(20);
+                float l;
+                AppLevels.TryGet(key, out l);
+                return Pct(l) + "";
+            });
+            int p3 = StartProbe("LV", name, Guid.Empty);
+            bool took20 = WaitUntil(delegate { return Math.Abs(Independent.Volume(p3) - 0.20f) < 0.005f; }, 3000, out ms);
+            bool sameRow = WaitUntil(delegate { return Ui(delegate { return StripOf(p3) == rest && !rest.NotPlaying && !form.Resting(rest); }); }, 3000, out ms);
+            Check("levels", "a level set on the bell's row is saved, the app gets it when it plays, and takes that row",
+                fromBell == "20" && took20 && sameRow, "saved " + fromBell + ", level " + Independent.Volume(p3) + ", same row " + sameRow);
+
+            // Forget: the row and the saved level go; the app then starts at whatever Windows gives it.
+            StopProbe("LV");
+            WaitUntil(delegate { return !Independent.Running(p3); }, 5000, out ms);
+            WaitUntil(delegate
+            {
+                return Ui(delegate
+                {
+                    form.PollNow();
+                    form.ArrangeRows();
+                    return form.Strips.Exists(delegate(ChannelStrip x) { return form.Resting(x) && form.AppKeyOfStrip(x) == key; });
+                });
+            }, 3000, out ms);
+            string forgot = Ui(delegate
+            {
+                ChannelStrip r = form.Strips.Find(delegate(ChannelStrip x) { return form.AppKeyOfStrip(x) == key; });
+                string menu = "";
+                if (r != null)
+                {
+                    menu = string.Join(";", form.MenuFor(r).ToArray()) + ";";
+                    form.ForgetApp(r);
+                }
+                bool gone = !form.Strips.Exists(delegate(ChannelStrip x) { return form.AppKeyOfStrip(x) == key; });
+                return menu + " " + gone + " " + (AppLevels.Get(key) == null) + " " + AppLevels.Has(key);
+            });
+            Check("levels", "a greyed app's menu has only Forget, which takes away its row and its saved level",
+                forgot == "Forget this app; True True False", forgot);
+            int applied0 = Ui(delegate { return form.LevelsApplied; });
+            int p4 = StartProbe("LV", name, Guid.Empty);
+            Thread.Sleep(700);
+            float free = Independent.Volume(p4);
+            int appliedAfter = Ui(delegate { return form.LevelsApplied; });
+            Check("levels", "a forgotten app is left at its own level", appliedAfter == applied0 && Math.Abs(free - 1f) < 0.005f, "level " + free + ", applied " + (appliedAfter - applied0));
+        }
+        finally
+        {
+            StopProbe("LV");
+            Ui(delegate
+            {
+                form.SetShowResting(false);
+                if (key != null) AppLevels.Forget(key);
+                return 0;
+            });
+        }
+    }
+
+    static int Pct(float v) { return (int)Math.Round(v * 100f); }
 
     static void TestOriginalNames()
     {
@@ -3040,7 +3199,7 @@ static class Independent
         return result;
     }
 
-    static bool Running(int pid)
+    public static bool Running(int pid)
     {
         try { using (Process p = Process.GetProcessById(pid)) return !p.HasExited; }
         catch (ArgumentException) { return false; }

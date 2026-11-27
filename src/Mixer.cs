@@ -237,9 +237,43 @@ namespace BarkBarkMixer
         readonly Dictionary<string, bool> locked = new Dictionary<string, bool>();   // per device id, read once
         public List<AppGroup> Groups = new List<AppGroup>();
 
-        public Mixer()
+        // Only lists one device's channels now and then (Scan): never gives a locked device the
+        // mixer's own volume, which the window's mixer does.
+        readonly bool scanOnly;
+
+        public Mixer() : this(false) { }
+
+        public Mixer(bool scanOnly)
         {
+            this.scanOnly = scanOnly;
             enumerator = CoreAudio.CreateEnumerator();
+        }
+
+        // The channels on one device right now, named as the window names them. CloseScan lets go
+        // of the device again.
+        public List<AppGroup> Scan(string id)
+        {
+            if (Device == null || Device.Id != id || endpointVolume == null)
+            {
+                Devices = new List<DeviceInfo> { new DeviceInfo { Id = id } };
+                Open(id);
+            }
+            else PollSessions();
+            return Groups;
+        }
+
+        public void CloseScan()
+        {
+            CloseDevice();
+            Device = null;
+        }
+
+        // An app as AppLevels knows it: its own name and what it plays, the part of NameKey after
+        // "name.". Null for System Sounds and for sessions whose process is not known.
+        public static string AppKey(AppGroup g)
+        {
+            if (g.IsSystem || !g.Sessions.Exists(delegate(Session s) { return s.Proc != null; })) return null;
+            return NameKey(g).Substring("name.".Length);
         }
 
         // Re-reads the device list and the default device; opens a different device when the
@@ -379,7 +413,7 @@ namespace BarkBarkMixer
             endpointMeter = CoreAudio.Activate<IAudioMeterInformation>(d);
             sessionManager = CoreAudio.Activate<IAudioSessionManager2>(d);
             if (endpointVolume == null) { CloseDevice(); Device = null; return; }
-            MasterLocked = Locked(id);
+            MasterLocked = !scanOnly && Locked(id);
             if (MasterLocked) SyncGains(Devices);
             PollSessions();
         }

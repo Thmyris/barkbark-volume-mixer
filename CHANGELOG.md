@@ -4,6 +4,9 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
 
 ## Unreleased
 
+- Added levels for apps that aren't playing: a greyed row's slider sets the level the app gets
+  whenever it plays, also from the tray. A bell button shows every app that isn't playing.
+
 ## v1.1 - 2026-11-27
 
 - Added peak caps to the meters; they fall back slowly at first.
