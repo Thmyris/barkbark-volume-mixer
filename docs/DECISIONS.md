@@ -133,7 +133,7 @@ you disagree.
     publishing both as GitHub release `v<version>` with that version's `CHANGELOG.md` section as
     the notes. It refuses when the release exists or the commit is not pushed yet.
     - **Three ways to use it** (at your request, 2026-11-27): each release also has
-      `BarkBarkVolumeMixer-Setup-KeepWindowsMixer.exe` (the same installer with "Open this mixer
+      `BarkBarkVolumeMixer-Setup-KeepOriginalWindowsMixer.exe` (the same installer with "Open this mixer
       instead of the Windows volume mixer" unticked, built with `/DReplaceSndVol=0`) and the bare
       `BarkBarkVolumeMixer.exe`. Both installers have one AppId, so they install the same app, and
       Inno Setup remembers unticked options too, so an update through `-Setup.exe` keeps the

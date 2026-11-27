@@ -12,7 +12,7 @@ without the stale sliders, missing apps, or sliders that move when you touch ano
 From the [latest release](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest), pick one:
 
 - `BarkBarkVolumeMixer-Setup.exe`: installs it and replaces the Windows volume mixer (`sndvol`).
-- `BarkBarkVolumeMixer-Setup-KeepWindowsMixer.exe`: installs it as a program; Windows' mixer stays.
+- `BarkBarkVolumeMixer-Setup-KeepOriginalWindowsMixer.exe`: installs it as a program; Windows' mixer stays.
 - `BarkBarkVolumeMixer.exe`: the standalone exe, run from anywhere.
 
 Both setups install to Program Files and need admin. It checks for updates daily and says so in the

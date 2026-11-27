@@ -2,7 +2,7 @@
 REM ===================================================================
 REM Makes a release of BarkBark Volume Mixer (double-click it):
 REM   release\out\BarkBarkVolumeMixer-Setup.exe                  (replaces the Windows mixer)
-REM   release\out\BarkBarkVolumeMixer-Setup-KeepWindowsMixer.exe (the app alone)
+REM   release\out\BarkBarkVolumeMixer-Setup-KeepOriginalWindowsMixer.exe (the app alone)
 REM   release\out\BarkBarkVolumeMixer.exe                        (standalone)
 REM then asks whether to publish them as GitHub release v<version>, which
 REM running copies find and install with their updater. See

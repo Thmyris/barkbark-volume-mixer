@@ -1,7 +1,7 @@
 # Makes a release of BarkBark Volume Mixer (the BarkBark suite's standard: apps/README.md in the BarkBark suite
 # assets). From one build:
 #   release\out\BarkBarkVolumeMixer-Setup.exe                   installer that also replaces the Windows volume mixer
-#   release\out\BarkBarkVolumeMixer-Setup-KeepWindowsMixer.exe  installer for the app alone (Windows' mixer stays)
+#   release\out\BarkBarkVolumeMixer-Setup-KeepOriginalWindowsMixer.exe  installer for the app alone (Windows' mixer stays)
 #   release\out\BarkBarkVolumeMixer.exe                         the standalone exe: run it from anywhere (a
 #                                                               standalone copy's updater downloads this too)
 # (both installers from Inno Setup 6, release\installer.iss), then, when asked (or with -Publish), publishes them all as GitHub release v<version> of Thmyris/barkbark-volume-mixer,
@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 # ---- the app ----
 $App = @{
     Name           = 'BarkBark Volume Mixer'
-    # The file names: BarkBarkVolumeMixer.exe, BarkBarkVolumeMixer-Setup.exe, BarkBarkVolumeMixer-Setup-KeepWindowsMixer.exe.
+    # The file names: BarkBarkVolumeMixer.exe, BarkBarkVolumeMixer-Setup.exe, BarkBarkVolumeMixer-Setup-KeepOriginalWindowsMixer.exe.
     Short          = 'BarkBarkVolumeMixer'
     Repo           = 'Thmyris/barkbark-volume-mixer'
     # Where the version is written (relative to the project root), and a regex whose first group is it.
@@ -50,7 +50,7 @@ if (-not (Test-Path (Join-Path $stage "$($App.Short).exe"))) { throw "The build 
 "[2/4] Standalone: $($App.Short).exe..."
 Copy-Item (Join-Path $stage "$($App.Short).exe") $out
 
-"[3/4] Installers: $($App.Short)-Setup.exe (replaces the Windows mixer), $($App.Short)-Setup-KeepWindowsMixer.exe..."
+"[3/4] Installers: $($App.Short)-Setup.exe (replaces the Windows mixer), $($App.Short)-Setup-KeepOriginalWindowsMixer.exe..."
 $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 was not found. Install it from https://jrsoftware.org/isinfo.php; the standalone exe is made.' }
 foreach ($replace in 1, 0) {
@@ -81,7 +81,7 @@ if (-not $Publish) {
     $answer = Read-Host "Publish $tag to GitHub ($($App.Repo)) now? (y/n)"
     if ($answer -notmatch '^(y|yes)$') { 'Not published.'; return }
 }
-$assets = "$($App.Short)-Setup.exe", "$($App.Short)-Setup-KeepWindowsMixer.exe", "$($App.Short).exe" |
+$assets = "$($App.Short)-Setup.exe", "$($App.Short)-Setup-KeepOriginalWindowsMixer.exe", "$($App.Short).exe" |
     ForEach-Object { Join-Path $out $_ }
 & gh release create $tag @assets `
     --repo $App.Repo --target $head --title "$tag" --notes-file $notes

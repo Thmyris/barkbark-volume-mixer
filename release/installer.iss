@@ -16,7 +16,7 @@
 #define Ifeo "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SndVol.exe"
 ; Two installers come from this script. ReplaceSndVol=1 (BarkBarkVolumeMixer-Setup.exe, the one the
 ; updater downloads) ticks "Open this mixer instead of the Windows volume mixer"; ReplaceSndVol=0
-; (BarkBarkVolumeMixer-Setup-KeepWindowsMixer.exe) leaves it unticked. Both install the same app
+; (BarkBarkVolumeMixer-Setup-KeepOriginalWindowsMixer.exe) leaves it unticked. Both install the same app
 ; (one AppId), and Inno Setup remembers ticked and unticked tasks, so an update keeps the choice.
 #ifndef ReplaceSndVol
   #define ReplaceSndVol "1"
@@ -38,7 +38,7 @@ OutputDir=out
 #if ReplaceSndVol == "1"
 OutputBaseFilename=BarkBarkVolumeMixer-Setup
 #else
-OutputBaseFilename=BarkBarkVolumeMixer-Setup-KeepWindowsMixer
+OutputBaseFilename=BarkBarkVolumeMixer-Setup-KeepOriginalWindowsMixer
 #endif
 Compression=lzma2
 SolidCompression=yes
