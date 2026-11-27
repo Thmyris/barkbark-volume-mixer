@@ -6,7 +6,7 @@
 #   release\out\BarkBarkVolumeMixer-Portable.zip                the same exe in a folder; the updater of a
 #                                                               standalone copy downloads this
 # (both installers from Inno Setup 6, release\installer.iss), then, when asked (or with -Publish), publishes them all as GitHub release v<version> of Thmyris/barkbark-volume-mixer,
-# which the app's updater finds. The release notes are the version's "## <version>" section in
+# which the app's updater finds. The release notes are the version's "## v<version>" (or "## <version>") section in
 # CHANGELOG.md. make_release.bat runs this by double-click.
 #
 # Made by new_app_release.py; edit the settings below when the app changes.
@@ -68,7 +68,7 @@ Get-ChildItem $out | ForEach-Object { "  {0}  ({1:N0} KB)" -f $_.Name, ($_.Lengt
 "[4/4] Publishing..."
 if ($NoPublish) { 'Not published (-NoPublish).'; return }
 $changelog = Get-Content (Join-Path $root 'CHANGELOG.md') -Raw
-$m = [regex]::Match($changelog, "(?ms)^## $([regex]::Escape($version))\s*\r?\n(.*?)(?=^## |\z)")
+$m = [regex]::Match($changelog, "(?ms)^## v?$([regex]::Escape($version))\s*\r?\n(.*?)(?=^## |\z)")
 if (-not $m.Success) { throw "CHANGELOG.md has no '## $version' section for the release notes." }
 $notes = Join-Path $out 'notes.md'
 Set-Content -Path $notes -Value $m.Groups[1].Value.Trim() -Encoding UTF8
