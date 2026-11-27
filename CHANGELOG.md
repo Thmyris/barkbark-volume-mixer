@@ -18,6 +18,8 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
   another program.
 - A channel's tooltip shows what each process runs (python.exe's script and its arguments) and
   which program started it.
+- Three downloads: a setup that replaces the Windows volume mixer, a setup that keeps it, and the
+  standalone exe.
 - Fixed Claude's audio flickering between one "Claude" channel and "Claude" plus
   "Claude (sounds)" every second while claude-chime runs.
 - Fixed thin slits of green left along the edge of meter segments after they went dark.

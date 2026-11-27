@@ -1,8 +1,11 @@
 # Makes a release of BarkBark Volume Mixer (the BarkBark suite's standard: apps/README.md in the BarkBark suite
 # assets). From one build:
-#   release\out\BarkBarkVolumeMixer-Portable.zip   a BarkBarkVolumeMixer folder with the app: unzip anywhere and run
-#   release\out\BarkBarkVolumeMixer-Setup.exe      the installer (Inno Setup 6, release\installer.iss)
-# then, when asked (or with -Publish), publishes both as GitHub release v<version> of Thmyris/barkbark-volume-mixer,
+#   release\out\BarkBarkVolumeMixer-Setup.exe                   installer that also replaces the Windows volume mixer
+#   release\out\BarkBarkVolumeMixer-Setup-KeepWindowsMixer.exe  installer for the app alone (Windows' mixer stays)
+#   release\out\BarkBarkVolumeMixer.exe                         the standalone exe: run it from anywhere
+#   release\out\BarkBarkVolumeMixer-Portable.zip                the same exe in a folder; the updater of a
+#                                                               standalone copy downloads this
+# (both installers from Inno Setup 6, release\installer.iss), then, when asked (or with -Publish), publishes them all as GitHub release v<version> of Thmyris/barkbark-volume-mixer,
 # which the app's updater finds. The release notes are the version's "## <version>" section in
 # CHANGELOG.md. make_release.bat runs this by double-click.
 #
@@ -48,11 +51,16 @@ if (-not (Test-Path (Join-Path $stage "$($App.Short).exe"))) { throw "The build 
 "[2/4] Portable: $($App.Short)-Portable.zip..."
 Compress-Archive -Path $stage -DestinationPath (Join-Path $out "$($App.Short)-Portable.zip") -Force
 
-"[3/4] Installer: $($App.Short)-Setup.exe..."
+"    Standalone: $($App.Short).exe..."
+Copy-Item (Join-Path $stage "$($App.Short).exe") $out
+
+"[3/4] Installers: $($App.Short)-Setup.exe (replaces the Windows mixer), $($App.Short)-Setup-KeepWindowsMixer.exe..."
 $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $iscc) { throw 'Inno Setup 6 was not found. Install it from https://jrsoftware.org/isinfo.php; the portable zip is made.' }
-& $iscc /Q "/DMyAppVersion=$version" (Join-Path $PSScriptRoot 'installer.iss')
-if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit code $LASTEXITCODE)." }
+if (-not $iscc) { throw 'Inno Setup 6 was not found. Install it from https://jrsoftware.org/isinfo.php; the portable zip and exe are made.' }
+foreach ($replace in 1, 0) {
+    & $iscc /Q "/DMyAppVersion=$version" "/DReplaceSndVol=$replace" (Join-Path $PSScriptRoot 'installer.iss')
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit code $LASTEXITCODE)." }
+}
 Remove-Item -Recurse -Force (Join-Path $out 'stage')
 "Ready in release\out:"
 Get-ChildItem $out | ForEach-Object { "  {0}  ({1:N0} KB)" -f $_.Name, ($_.Length / 1KB) }
@@ -77,7 +85,9 @@ if (-not $Publish) {
     $answer = Read-Host "Publish $tag to GitHub ($($App.Repo)) now? (y/n)"
     if ($answer -notmatch '^(y|yes)$') { 'Not published.'; return }
 }
-& gh release create $tag (Join-Path $out "$($App.Short)-Setup.exe") (Join-Path $out "$($App.Short)-Portable.zip") `
+$assets = "$($App.Short)-Setup.exe", "$($App.Short)-Setup-KeepWindowsMixer.exe", "$($App.Short).exe", "$($App.Short)-Portable.zip" |
+    ForEach-Object { Join-Path $out $_ }
+& gh release create $tag @assets `
     --repo $App.Repo --target $head --title "$tag" --notes-file $notes
 if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }
 "Published $tag. Running copies find it within a day, or at once with Check for updates."

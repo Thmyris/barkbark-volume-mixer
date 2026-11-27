@@ -14,6 +14,13 @@
 #define MyAppPublisher "Thmyris"
 #define MyAppExeName "BarkBarkVolumeMixer.exe"
 #define Ifeo "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SndVol.exe"
+; Two installers come from this script. ReplaceSndVol=1 (BarkBarkVolumeMixer-Setup.exe, the one the
+; updater downloads) ticks "Open this mixer instead of the Windows volume mixer"; ReplaceSndVol=0
+; (BarkBarkVolumeMixer-Setup-KeepWindowsMixer.exe) leaves it unticked. Both install the same app
+; (one AppId), and Inno Setup remembers ticked and unticked tasks, so an update keeps the choice.
+#ifndef ReplaceSndVol
+  #define ReplaceSndVol "1"
+#endif
 
 [Setup]
 ; Fixed, so a new version installs over the old one: never change it.
@@ -28,7 +35,11 @@ DisableProgramGroupPage=yes
 SetupIconFile=..\assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 OutputDir=out
+#if ReplaceSndVol == "1"
 OutputBaseFilename=BarkBarkVolumeMixer-Setup
+#else
+OutputBaseFilename=BarkBarkVolumeMixer-Setup-KeepWindowsMixer
+#endif
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -42,7 +53,7 @@ RestartApplications=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "sndvol"; Description: "Open this mixer instead of the Windows volume mixer"; GroupDescription: "Options:"
+Name: "sndvol"; Description: "Open this mixer instead of the Windows volume mixer"; GroupDescription: "Options:"{#ReplaceSndVol == "1" ? "" : "; Flags: unchecked"}
 Name: "startup"; Description: "Start with Windows (in the tray)"; GroupDescription: "Options:"
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 

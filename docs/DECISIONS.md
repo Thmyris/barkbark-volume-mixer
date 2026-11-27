@@ -131,6 +131,12 @@ you disagree.
     `BarkBarkVolumeMixer-Setup.exe` (Inno Setup 6) into `release\out\`, then asks before
     publishing both as GitHub release `v<version>` with that version's `CHANGELOG.md` section as
     the notes. It refuses when the release exists or the commit is not pushed yet.
+    - **Three ways to use it** (at your request, 2026-11-27): each release also has
+      `BarkBarkVolumeMixer-Setup-KeepWindowsMixer.exe` (the same installer with "Open this mixer
+      instead of the Windows volume mixer" unticked, built with `/DReplaceSndVol=0`) and the bare
+      `BarkBarkVolumeMixer.exe`. Both installers have one AppId, so they install the same app, and
+      Inno Setup remembers unticked options too, so an update through `-Setup.exe` keeps the
+      Windows mixer for a copy that kept it. The zip stays: a standalone exe updates from it.
     - **The installer needs admin rights**, unlike BBVideoCutter's per-user one: the SndVol.exe
       redirect is in HKLM, and the exe Windows runs in place of a system program belongs where only
       administrators can change it (`Program Files\BarkBark Volume Mixer`). Options:
