@@ -59,8 +59,8 @@ the GitHub CLI signed in (`gh auth login`).
 - **Tray:** closing (X, Alt+F4, Esc) hides it to the tray, where it does no work. Click the icon to
   open or hide it; right-click for "Open Volume Mixer", "Start with Windows" and "Exit" (the only
   way to end it). Only one copy runs; starting another brings it forward.
-- **Auto-hide** (menu button, top right): the window goes to the tray when you click another
-  program. Tray icon, set a volume, click away: gone.
+- **Auto-hide** (menu button, top right): the window goes to the tray when you click outside
+  the program. Tray icon, set a volume, click away: gone.
 - **Start with Windows** (off by default): `BarkBarkVolumeMixer` under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` runs `BarkBarkVolumeMixer.exe /tray` (tray
   icon only). Switching it off in Task Manager's Startup tab shows in the tick.
