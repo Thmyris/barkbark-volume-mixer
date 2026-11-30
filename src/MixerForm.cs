@@ -189,6 +189,7 @@ namespace BarkBarkMixer
             deviceStrip.Dock = DockStyle.Fill;
             deviceStrip.VolumeEdited += delegate { mixer.SetMasterVolume(deviceStrip.Percent / 100f); };
             deviceStrip.MuteEdited += delegate { mixer.SetMasterMute(deviceStrip.Muted); };
+            deviceStrip.SliderHoverChanged += delegate { ApplyTip(deviceStrip); };
             deviceCol.Controls.Add(deviceStrip);
             deviceCol.Controls.Add(deviceHeader);
             deviceCol.TabIndex = 1;   // docked left (columns) or on top (rows) by ApplyLook
@@ -2001,6 +2002,7 @@ namespace BarkBarkMixer
                 if (g != null) g.SetMute(s.Muted);
             };
             s.Enter += delegate { ScrollIntoView(s); };
+            s.SliderHoverChanged += delegate { ApplyTip(s); };
             s.Reorderable = true;
             s.ReorderMove += ShowDropPlace;
             s.ReorderDrop += delegate(ChannelStrip x, Point p)
@@ -2043,8 +2045,25 @@ namespace BarkBarkMixer
             string old;
             if (tipText.TryGetValue(c, out old) && old == text) return;
             tipText[c] = text;
-            tips.SetToolTip(c, text);
+            ApplyTip(c);
         }
+
+        // A channel's tooltip stays away while the pointer is on its slider: it would cover the
+        // number and the slider being set.
+        void ApplyTip(Control c)
+        {
+            string text;
+            tipText.TryGetValue(c, out text);
+            ChannelStrip s = c as ChannelStrip;
+            if (s != null && s.PointerOnSlider)
+            {
+                tips.SetToolTip(c, null);
+                tips.Hide(c);
+            }
+            else tips.SetToolTip(c, text);
+        }
+
+        internal string TipShownFor(Control c) { return tips.GetToolTip(c); }
 
         static int Pct(float v) { return (int)Math.Round(v * 100f); }
 

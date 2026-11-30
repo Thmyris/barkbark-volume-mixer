@@ -1831,6 +1831,22 @@ static class MixerTests
             };
             string before = places();
 
+            // The tooltip: there over the name, gone while the pointer is on the slider, back after.
+            string tipSteps = Ui(delegate
+            {
+                Rectangle t = sa.TitleBounds;
+                Point name = new Point(t.X + t.Width / 2, t.Y + t.Height / 2);
+                sa.PointerAt(name);
+                string overName = form.TipShownFor(sa);
+                sa.PointerAt(sa.SliderPoint(50));
+                string overSlider = form.TipShownFor(sa);
+                sa.PointerAt(name);
+                string again = form.TipShownFor(sa);
+                sa.PointerAt(new Point(-1, -1));
+                return (overName.Length > 0) + " " + (overSlider ?? "").Length + " " + (again == overName);
+            });
+            Check("tooltip", "a channel's tooltip shows over its name, not while the pointer is on its slider", tipSteps == "True 0 True", "name/slider length/back " + tipSteps);
+
             StopProbe("SB");
             bool greyed = WaitUntil(delegate { return Ui(delegate { return form.Ended(sb) && !sb.IsDisposed && sb.NotPlaying && sb.Enabled; }); }, 3000, out ms);
             string after = places();

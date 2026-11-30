@@ -581,13 +581,28 @@ namespace BarkBarkMixer
             {
                 dragging = true;
                 Capture = true;
+                PointerAt(e.Location);
                 UserSetPercent(PercentAt(e.Location));
             }
+        }
+
+        // The pointer is on the slider, or dragging it: the window keeps the tooltip away meanwhile.
+        public bool PointerOnSlider { get { return pointerOnSlider; } }
+        public event EventHandler SliderHoverChanged;
+        bool pointerOnSlider;
+
+        internal void PointerAt(Point p)
+        {
+            bool on = dragging || (!pressingHeader && ClientRectangle.Contains(p) && !levelLocked && OnSlider(p));
+            if (on == pointerOnSlider) return;
+            pointerOnSlider = on;
+            if (SliderHoverChanged != null) SliderHoverChanged(this, EventArgs.Empty);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            PointerAt(e.Location);
             if (pressingHeader)
             {
                 Size d = SystemInformation.DragSize;
@@ -643,6 +658,7 @@ namespace BarkBarkMixer
                 dragging = false;
                 Capture = false;
             }
+            PointerAt(e.Location);
         }
 
         protected override void OnMouseCaptureChanged(EventArgs e)
@@ -661,6 +677,7 @@ namespace BarkBarkMixer
                 }
                 dragging = false;
                 if (pressingMute) { pressingMute = false; Invalidate(MuteRect()); }
+                PointerAt(PointToClient(Cursor.Position));
             }
         }
 
@@ -677,6 +694,7 @@ namespace BarkBarkMixer
             hover = false;
             hoverMute = false;
             SetHoverHeader(false);
+            PointerAt(new Point(-1, -1));
             Invalidate();
         }
 
