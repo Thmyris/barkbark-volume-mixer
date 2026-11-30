@@ -27,6 +27,9 @@
 AppId={{59588E77-5201-4781-AE14-720AFFD025BF}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+; "BarkBark Volume Mixer v1.2" in Add or Remove Programs and in Setup (Inno's default is
+; "... version 1.2").
+AppVerName={#MyAppName} v{#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL=https://github.com/Thmyris/barkbark-volume-mixer
 DefaultDirName={autopf}\{#MyAppName}

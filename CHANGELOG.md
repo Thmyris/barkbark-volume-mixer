@@ -6,6 +6,8 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
 
 - Added levels for apps that aren't playing: a greyed row's slider sets the level the app gets
   whenever it plays, also from the tray. A bell button shows every app that isn't playing.
+- Windows' installed apps list says "BarkBark Volume Mixer vX.Y" instead of "... version X.Y"
+  (from the next installer on).
 
 ## v1.1 - 2026-11-27
 
