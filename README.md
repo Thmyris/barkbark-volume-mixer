@@ -97,7 +97,8 @@ replaces Task Manager); `SndVol.exe` is untouched, and another program's redirec
 Windows" at the installed copy if it ran another (say, `bin`); `uninstall.ps1` removes it if it ran
 the installed one.
 
-**Releasing:** raise `Version` in `src\App.cs`, add its `CHANGELOG.md` section, commit, push, run
+**Releasing:** raise `Version` in `src\App.cs` (with its `CHANGELOG.md` section, as the global
+Changelogs rule says), commit, push, run
 `release\make_release.bat`. It builds the exe and both Inno Setup 6 installers into `release\out\`
 and asks before publishing GitHub release `v<version>`, which running copies then find
 (`-NoPublish` only builds).

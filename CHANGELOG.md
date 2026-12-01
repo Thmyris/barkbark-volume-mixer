@@ -1,15 +1,17 @@
 # Changelog
 
-Each version's section is its GitHub release's notes (release\make_release.bat takes them from here).
+What changed in each release. Newest first. "Unreleased" is everything
+since the last release; it becomes the next version's notes (which the
+app's update box shows as "What's new").
 
-## Unreleased
+## Unreleased (since v1.1)
 
 - Added levels for apps that aren't playing: a greyed row's slider sets the level the app gets
   whenever it plays, also from the tray. A bell button shows every app that isn't playing.
 - Windows' installed apps list says "BarkBark Volume Mixer vX.Y" instead of "... version X.Y"
   (from the next installer on).
 
-## v1.1 - 2026-11-27
+## v1.1 (2026-11-27)
 
 - Added peak caps to the meters; they fall back slowly at first.
 - Added a tag button that shows apps' original names while any are renamed.
@@ -25,6 +27,6 @@ Each version's section is its GitHub release's notes (release\make_release.bat t
 - Fixed Claude's audio flickering between one and two channels while claude-chime runs.
 - Fixed thin green slits along meter segments after they go dark.
 
-## v1.0
+## v1.0 (2026-11-03)
 
 - Initial release
