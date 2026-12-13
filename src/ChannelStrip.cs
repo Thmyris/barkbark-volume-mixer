@@ -87,6 +87,30 @@ namespace BarkBarkMixer
             title = t;
             AccessibleName = t;
             Invalidate();
+            if (TitleChanged != null) TitleChanged(this, EventArgs.Empty);
+        }
+
+        public event EventHandler TitleChanged;
+
+        // Rows: the name column's width in pixels, the same for every channel so the sliders line
+        // up (MixerForm.FitTitles). 0 means the default, 150 at 100%.
+        public int RowTitleWidth
+        {
+            get { return rowTitleWidth > 0 ? rowTitleWidth : Px(150); }
+            set
+            {
+                if (value == rowTitleWidth) return;
+                rowTitleWidth = value;
+                if (rows) Invalidate();
+            }
+        }
+        int rowTitleWidth;
+
+        // The width the title needs on one line, as drawn.
+        public int TitleTextWidth()
+        {
+            return TextRenderer.MeasureText(title, Font, new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
         }
 
         public void SetIcon(Image img)
@@ -197,7 +221,7 @@ namespace BarkBarkMixer
         Rectangle TitleRect()
         {
             Rectangle ic = IconRect();
-            if (rows) return new Rectangle(ic.Right + Px(10), 0, Px(150), Height);
+            if (rows) return new Rectangle(ic.Right + Px(10), 0, RowTitleWidth, Height);
             int lineH = Font.Height;
             return new Rectangle(Px(4), ic.Bottom + Px(6), Width - Px(8), lineH * 2);
         }

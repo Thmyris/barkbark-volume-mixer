@@ -190,6 +190,7 @@ namespace BarkBarkMixer
             deviceStrip.VolumeEdited += delegate { mixer.SetMasterVolume(deviceStrip.Percent / 100f); };
             deviceStrip.MuteEdited += delegate { mixer.SetMasterMute(deviceStrip.Muted); };
             deviceStrip.SliderHoverChanged += delegate { ApplyTip(deviceStrip); };
+            deviceStrip.TitleChanged += delegate { FitTitles(); };
             deviceCol.Controls.Add(deviceStrip);
             deviceCol.Controls.Add(deviceHeader);
             deviceCol.TabIndex = 1;   // docked left (columns) or on top (rows) by ApplyLook
@@ -2003,6 +2004,7 @@ namespace BarkBarkMixer
             };
             s.Enter += delegate { ScrollIntoView(s); };
             s.SliderHoverChanged += delegate { ApplyTip(s); };
+            s.TitleChanged += delegate { FitTitles(); };
             s.Reorderable = true;
             s.ReorderMove += ShowDropPlace;
             s.ReorderDrop += delegate(ChannelStrip x, Point p)
@@ -2090,12 +2092,27 @@ namespace BarkBarkMixer
 
         // ---- the scrolling row (or column) of app channels ----
 
+        // Rows: the name column is as wide as the longest name shown (device's included, so every
+        // slider starts at the same place), at least 150 and at most 320 at 100%, and never more
+        // than a third of the row, so the slider keeps its room.
+        internal void FitTitles()
+        {
+            if (deviceStrip == null) return;
+            int want = deviceStrip.TitleTextWidth();
+            foreach (ChannelStrip s in order) want = Math.Max(want, s.TitleTextWidth());
+            int most = Math.Min(Px(320), Math.Max(Px(150), deviceStrip.Width / 3));
+            int w = Math.Max(Px(150), Math.Min(most, want + Px(2)));
+            deviceStrip.RowTitleWidth = w;
+            foreach (ChannelStrip s in strips.Values) s.RowTitleWidth = w;
+        }
+
         void LayoutStrips()
         {
             int top = appsHeader.Bottom;
             int fullW = appsCol.ClientSize.Width, fullH = Math.Max(0, appsCol.ClientSize.Height - top);
             if (rowsLook)
             {
+                FitTitles();
                 int rh = ChannelStrip.RowHeight();
                 int content = order.Count * rh;
                 bool needBar = content > fullH && fullH > 0;

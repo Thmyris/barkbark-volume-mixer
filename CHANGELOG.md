@@ -10,6 +10,7 @@ app's update box shows as "What's new").
   whenever it plays, also from the tray. A bell button shows every app that isn't playing.
 - Windows' installed apps list says "BarkBark Volume Mixer vX.Y" instead of "... version X.Y"
   (from the next installer on).
+- Fixed long app names being cut off in the rows look; the name column fits the longest name.
 
 ## v1.1 (2026-11-27)
 

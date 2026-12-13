@@ -1138,8 +1138,9 @@ static class MixerTests
     static void TestRowsLook()
     {
         int pid = StartProbe("R", "BVM Row Probe", Guid.Empty);
+        int longPid = StartProbe("RL", "BVM Row Probe (notifications & media)", Guid.Empty);
         long ms;
-        WaitUntil(delegate { return StripOf(pid) != null; }, 2000, out ms);
+        WaitUntil(delegate { return StripOf(pid) != null && StripOf(longPid) != null; }, 2000, out ms);
         Point centre = Ui(delegate { return new Point(form.Left + form.Width / 2, form.Top + form.Height / 2); });
         Ui(delegate { form.LookSwitch.PerformClick(); return 0; });
         try
@@ -1171,6 +1172,17 @@ static class MixerTests
             });
             string[] e = ends.Split(' ');
             Check("rows look", "the device's slider and the apps' sliders line up", e[0] == e[1], "device, app: " + ends);
+
+            string names = Ui(delegate
+            {
+                ChannelStrip l = StripOf(longPid), s = StripOf(pid);
+                int sliderL = form.PointToClient(l.PointToScreen(l.SliderPoint(0))).X, sliderS = form.PointToClient(s.PointToScreen(s.SliderPoint(0))).X;
+                return l.TitleBounds.Width + ">=" + l.TitleTextWidth() + " same " + (s.TitleBounds.Width == l.TitleBounds.Width) + " aligned " + (sliderL == sliderS);
+            });
+            string[] n = names.Split(' ');
+            string[] wv = n[0].Split(new[] { ">=" }, StringSplitOptions.None);
+            Check("rows look", "a long name is shown whole, and the sliders still line up",
+                int.Parse(wv[0]) >= int.Parse(wv[1]) && n[2] == "True" && n[4] == "True", names);
 
             IntPtr h = Ui(delegate { return StripOf(pid).Handle; });
             Point p70 = Ui(delegate { return StripOf(pid).SliderPoint(70); });
@@ -1219,6 +1231,7 @@ static class MixerTests
         {
             Ui(delegate { form.SetLook(false); return 0; });
             StopProbe("R");
+            StopProbe("RL");
         }
         string back = Ui(delegate
         {
