@@ -7,6 +7,20 @@ without the stale sliders, missing apps, or sliders that move when you touch ano
 
 <img src="docs/screenshots/rows.png" width="479" alt="The mixer in the rows look: one line per app with a horizontal slider and meter">
 
+## Why I made this
+
+I got sick of the Windows 10 Volume Mixer's bugs, so I replaced it:
+
+- **It rounds app levels against the master.** It shows each app as app × master in whole
+  numbers. With the master turned down, an app's slider has only a few steps, and touching it
+  writes back a level you never chose. I'd set ShareX to 1%, and after moving the master down and
+  back up it wasn't 1% anymore. [The test](docs/sndvol_integer_fault_test.md) shows exactly how.
+- **Sliders go stale and apps go missing.** It doesn't keep up as apps start and stop playing,
+  and touching one slider can move others.
+- **Apps that only make sound now and then can't be set.** A notification sound only shows up
+  in the mixer while it's playing, so there's no time to turn it down. I had already built a
+  separate watcher just to keep WhatsApp's volume where I want it.
+
 ## Install
 
 From the [latest release](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest), pick one:
