@@ -318,7 +318,7 @@ namespace BarkBarkMixer
     {
         public AutoHideButton(Theme theme) : base(theme) { AccessibleName = Tip; }
 
-        public override string Tip { get { return On ? "Auto-hide is on: click to keep the window open" : "Hide to tray when you click away"; } }
+        public override string Tip { get { return On ? "Stay open when clicking away" : "Hide to tray when clicking away"; } }
 
         protected override void DrawPicture(Graphics g)
         {
