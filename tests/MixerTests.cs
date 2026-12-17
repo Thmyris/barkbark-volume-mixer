@@ -2047,6 +2047,33 @@ static class MixerTests
             float free = Independent.Volume(p4);
             int appliedAfter = Ui(delegate { return form.LevelsApplied; });
             Check("levels", "a forgotten app is left at its own level", appliedAfter == applied0 && Math.Abs(free - 1f) < 0.005f, "level " + free + ", applied " + (appliedAfter - applied0));
+
+            // Cap: the bell button shows at most 10 recently closed apps (most recent first), not infinite.
+            string capCheck = Ui(delegate
+            {
+                Settings.Set("app.BVM Cap Legacy|", "0.40\tBVM Cap Legacy");
+                for (int i = 1; i <= 15; i++)
+                    AppLevels.Remember(string.Format("BVM Cap {0:00}|", i), string.Format("BVM Cap {0:00}", i), "", 0.5f);
+                AppLevels.Set("BVM Cap 01|", 0.25f);
+                form.SetShowResting(true);
+                form.ArrangeRows();
+                List<ChannelStrip> shown = form.Strips.FindAll(delegate(ChannelStrip x) { return form.Resting(x); });
+                List<string> keys = new List<string>();
+                foreach (ChannelStrip s in shown) keys.Add(form.AppKeyOfStrip(s));
+                bool right10 = shown.Count == MixerForm.MaxResting && keys[0] == "BVM Cap 15|" && keys[9] == "BVM Cap 06|"
+                    && !keys.Contains("BVM Cap 05|") && !keys.Contains("BVM Cap 01|") && !keys.Contains("BVM Cap Legacy|");
+                float oldSaved;
+                bool keptOld = AppLevels.TryGet("BVM Cap 01|", out oldSaved) && Pct(oldSaved) == 25;
+                AppLevels.Known leg = AppLevels.Get("BVM Cap Legacy|");
+                bool legOk = leg != null && leg.Seen == 0 && Pct(leg.Level) == 40;
+                form.ForgetApp(shown[0]);
+                List<ChannelStrip> afterForget = form.Strips.FindAll(delegate(ChannelStrip x) { return form.Resting(x); });
+                bool slidIn = afterForget.Count == MixerForm.MaxResting
+                    && afterForget.Exists(delegate(ChannelStrip x) { return form.AppKeyOfStrip(x) == "BVM Cap 05|"; });
+                return right10 + " " + keptOld + " " + legOk + " " + slidIn + " count=" + shown.Count + " first=" + (keys.Count > 0 ? keys[0] : "") + " last=" + (keys.Count > 0 ? keys[keys.Count - 1] : "");
+            });
+            Check("levels", "the bell button shows at most 10 most recent closed apps, keeping older saved levels",
+                capCheck.StartsWith("True True True True "), capCheck);
         }
         finally
         {
@@ -2055,6 +2082,8 @@ static class MixerTests
             {
                 form.SetShowResting(false);
                 if (key != null) AppLevels.Forget(key);
+                for (int i = 1; i <= 15; i++) AppLevels.Forget(string.Format("BVM Cap {0:00}|", i));
+                AppLevels.Forget("BVM Cap Legacy|");
                 return 0;
             });
         }

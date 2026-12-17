@@ -377,7 +377,7 @@ namespace BarkBarkMixer
     {
         public RestingButton(Theme theme) : base(theme) { AccessibleName = Tip; }
 
-        public override string Tip { get { return On ? "Hide apps that aren't playing" : "Show apps that aren't playing, to set their level"; } }
+        public override string Tip { get { return On ? "Hide recent apps that aren't playing" : "Show recent apps that aren't playing, to set their level"; } }
 
         protected override void DrawPicture(Graphics g)
         {

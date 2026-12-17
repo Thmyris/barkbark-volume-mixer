@@ -3,7 +3,7 @@
 //   gain.<device id>=0.50        the mixer's own volume for a device Windows cannot set (DeviceGains)
 //   hidden.devices=<id>;<id>     devices whose tiles are hidden
 //   name.<app>|<role>=<name>     a channel's name given by the user (Mixer.NameKey)
-//   app.<app>|<role>=<level>\t<name>\t<icon>   an app the mixer has met (AppLevels)
+//   app.<app>|<role>=<level>\t<name>\t<icon>\t<seen>   an app the mixer has met (AppLevels)
 //   level.<app>|<role>=0.30      the level an app gets whenever it starts playing (AppLevels)
 //   resting=on                   the button that shows apps that aren't playing is on
 // Read once, written whole on every change. Used from the window's thread only.

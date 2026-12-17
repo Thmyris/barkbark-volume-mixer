@@ -101,9 +101,11 @@ namespace BarkBarkMixer
         readonly HashSet<ChannelStrip> ended = new HashSet<ChannelStrip>();
         readonly Dictionary<ChannelStrip, string> stripOrderKey = new Dictionary<ChannelStrip, string>();
         // Rows of apps that aren't playing, shown by the bell button, and every row's app (AppLevels).
+        public const int MaxResting = 10;
         readonly HashSet<ChannelStrip> resting = new HashSet<ChannelStrip>();
         readonly Dictionary<ChannelStrip, string> stripAppKey = new Dictionary<ChannelStrip, string>();
         readonly Dictionary<string, string> appKeys = new Dictionary<string, string>();   // Mixer.AppKey by channel key and name
+        readonly HashSet<string> lastPlaying = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool restingHiddenAny;   // a hidden app is among the ones that aren't playing
         const string RestingPrefix = "resting:";
         bool arrange = true;     // the next SyncStrips puts the channels in the saved order
@@ -1473,7 +1475,7 @@ namespace BarkBarkMixer
                     Session s = g.Sessions.Find(delegate(Session x) { return x.InstanceId == p.Session; });
                     if (s == null)
                     {
-                        if (app != null) AppLevels.Remember(app, g.Original, g.IconSource, -1f);
+                        if (app != null) AppLevels.Remember(app, g.Original, g.IconSource, -1f, false);
                         continue;
                     }
                     float level;
@@ -1483,10 +1485,10 @@ namespace BarkBarkMixer
                         s.SetVolume(level);
                         LastLevelMs = (System.Diagnostics.Stopwatch.GetTimestamp() - p.Since) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                         LevelsApplied++;
-                        AppLevels.Remember(app, g.Original, g.IconSource, level);
+                        AppLevels.Remember(app, g.Original, g.IconSource, level, true);
                         return false;
                     }
-                    if (app != null) AppLevels.Remember(app, g.Original, g.IconSource, s.Read(out level, out mute) ? level : -1f);
+                    if (app != null) AppLevels.Remember(app, g.Original, g.IconSource, s.Read(out level, out mute) ? level : -1f, true);
                     again = s.DisplayName.Length == 0;   // a name may still come
                 }
                 return again;   // not listed yet, or no name yet
@@ -1672,7 +1674,7 @@ namespace BarkBarkMixer
                 if (app != null)
                 {
                     playing.Add(app);
-                    AppLevels.Remember(app, g.Original, g.IconSource, -1f);
+                    AppLevels.Remember(app, g.Original, g.IconSource, -1f, !lastPlaying.Contains(app));
                 }
                 if (g.Hidden && !showHidden) continue;
                 live.Add(g.Key);
@@ -1708,23 +1710,37 @@ namespace BarkBarkMixer
                 next.Add(s);
             }
 
-            // The bell button: every other app the mixer has met, greyed, after the ones playing.
+            lastPlaying.Clear();
+            foreach (string a in playing) lastPlaying.Add(a);
+
+            // The bell button: up to 10 most recently seen apps that aren't playing, greyed, after the ones playing.
             restingHiddenAny = false;
             if (showResting)
             {
                 HashSet<string> taken = new HashSet<string>(playing, StringComparer.OrdinalIgnoreCase);
                 // Greyed rows of apps that ended stay only while the rows are kept as they are.
+                int shown = 0;
                 if (keep) foreach (ChannelStrip e in ended)
                 {
                     string k;
-                    if (stripAppKey.TryGetValue(e, out k)) taken.Add(k);
+                    if (stripAppKey.TryGetValue(e, out k))
+                    {
+                        taken.Add(k);
+                        shown++;
+                    }
                 }
                 foreach (AppLevels.Known k in AppLevels.All())
                 {
                     if (taken.Contains(k.Key)) continue;
                     bool hidden = Settings.Get("hide." + k.Key) != null;
+                    if (hidden && !showHidden)
+                    {
+                        if (shown < MaxResting) restingHiddenAny = true;
+                        continue;
+                    }
+                    if (shown >= MaxResting) break;
+                    shown++;
                     restingHiddenAny |= hidden;
-                    if (hidden && !showHidden) continue;
                     string key = RestingPrefix + k.Key;
                     live.Add(key);
                     ChannelStrip s;

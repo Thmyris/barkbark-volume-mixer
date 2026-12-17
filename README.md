@@ -44,9 +44,9 @@ the GitHub CLI signed in (`gh auth login`).
   from events, so a missed notification can't leave a stale or missing slider. While the window is
   open nothing moves: new apps go last, stopped ones stay greyed until it reopens.
 - **Apps that aren't playing:** a greyed row's slider still works. It sets the level the app gets
-  every time it plays again, even while the window is in the tray. The bell button shows every app
-  that isn't playing, so one that only plays now and then (a notification) can be set any time.
-  Right-click one to forget it.
+  every time it plays again, even while the window is in the tray. The bell button shows up to 10
+  recent apps that aren't playing, so one that only plays now and then (a notification) can be set
+  any time. Right-click one to forget it.
 - **Grouping:** sessions with the same grouping GUID share a channel, as do an app and a same-named
   helper it started (WhatsApp Desktop, `whatsapp volume mixer watcher` sliders). Other same-named
   channels get what they play ("Discord (voice)"), else a number ("mpv (2)"). Discord's two
