@@ -195,7 +195,7 @@ namespace BarkBarkMixer
                      ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardClick, true);
             TabStop = true;
             AccessibleRole = role;
-            int s = Px(36);
+            int s = Px(32);
             Size = new Size(s, s);
         }
 

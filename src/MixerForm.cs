@@ -469,19 +469,37 @@ namespace BarkBarkMixer
             }
         }
 
-        // The buttons sit at the right end; the tiles fill the rest, scrolling sideways when they
-        // don't fit (the arrows over the strip's ends, the wheel over the tiles, or Tab to a tile).
+        List<Control> TopBarButtons()
+        {
+            List<Control> btns = new List<Control>(5);
+            if (namesShown) btns.Add(namesButton);
+            if (eyeShown) btns.Add(hiddenButton);
+            btns.Add(restingButton);
+            btns.Add(lookButton);
+            btns.Add(autoHideButton);
+            return btns;
+        }
+
+        // The buttons sit at the right end in a 2x3 grid; the tiles fill the rest, scrolling sideways
+        // when they don't fit (the arrows over the strip's ends, the wheel over the tiles, or Tab to a tile).
         void LayoutTopBar()
         {
             Size ts = DeviceTile.TileSize();
             int y = (topBar.Height - ts.Height) / 2;
-            autoHideButton.Location = new Point(topBar.ClientSize.Width - Px(8) - autoHideButton.Width, (topBar.Height - autoHideButton.Height) / 2);
-            lookButton.Location = new Point(autoHideButton.Left - Px(4) - lookButton.Width, autoHideButton.Top);
-            restingButton.Location = new Point(lookButton.Left - Px(4) - restingButton.Width, lookButton.Top);
-            int x = restingButton.Left;
-            if (eyeShown) { x -= Px(4) + hiddenButton.Width; hiddenButton.Location = new Point(x, lookButton.Top); }
-            if (namesShown) { x -= Px(4) + namesButton.Width; namesButton.Location = new Point(x, lookButton.Top); }
-            tileStrip.SetBounds(Px(8), y, Math.Max(0, x - Px(16)), ts.Height);
+            List<Control> btns = TopBarButtons();
+            int btnW = lookButton.Width, btnH = lookButton.Height, gap = Px(4);
+            int cols = Math.Min(3, (btns.Count + 1) / 2);
+            int gridW = cols * btnW + (cols - 1) * gap;
+            int gridH = 2 * btnH + gap;
+            int gridX = topBar.ClientSize.Width - Px(8) - gridW;
+            int gridY = (topBar.Height - gridH) / 2;
+            int topCount = Math.Min(cols, btns.Count);
+            int botCount = btns.Count - topCount;
+            for (int i = 0; i < topCount; i++)
+                btns[i].Location = new Point(gridX + i * (btnW + gap), gridY);
+            for (int i = 0; i < botCount; i++)
+                btns[topCount + i].Location = new Point(gridX + (cols - botCount + i) * (btnW + gap), gridY + btnH + gap);
+            tileStrip.SetBounds(Px(8), y, Math.Max(0, gridX - Px(16)), ts.Height);
             tileScroll = Math.Max(0, Math.Min(MaxTileScroll, tileScroll));
             for (int i = 0; i < tiles.Count; i++) tiles[i].SetBounds(i * TilePitch - tileScroll, 0, ts.Width, ts.Height);
             int aw = ScrollArrow.ArrowWidth();
@@ -514,8 +532,10 @@ namespace BarkBarkMixer
         // The width the top bar needs to show every device tile, and the buttons.
         int TopBarWidth()
         {
-            return Px(8) + tiles.Count * TilePitch + Px(8) + restingButton.Width + Px(4) + lookButton.Width + Px(4) + autoHideButton.Width + Px(8) +
-                   (eyeShown ? hiddenButton.Width + Px(4) : 0) + (namesShown ? namesButton.Width + Px(4) : 0);
+            int count = 3 + (eyeShown ? 1 : 0) + (namesShown ? 1 : 0);
+            int cols = Math.Min(3, (count + 1) / 2);
+            int gridW = cols * lookButton.Width + (cols - 1) * Px(4);
+            return Px(8) + tiles.Count * TilePitch + Px(8) + gridW + Px(8);
         }
 
         void PaintSeparator(object sender, PaintEventArgs e)
@@ -2178,13 +2198,13 @@ namespace BarkBarkMixer
 
         // Rows: the name column is as wide as the longest name shown (device's included, so every
         // slider starts at the same place), at least 150 and at most 320 at 100%, and never more
-        // than a third of the row, so the slider keeps its room.
+        // than two fifths of the row, so the slider keeps its room.
         internal void FitTitles()
         {
             if (deviceStrip == null) return;
             int want = deviceStrip.TitleTextWidth();
             foreach (ChannelStrip s in order) want = Math.Max(want, s.TitleTextWidth());
-            int most = Math.Min(Px(320), Math.Max(Px(150), deviceStrip.Width / 3));
+            int most = Math.Min(Px(320), Math.Max(Px(150), deviceStrip.Width * 2 / 5));
             int w = Math.Max(Px(150), Math.Min(most, want + Px(2)));
             deviceStrip.RowTitleWidth = w;
             foreach (ChannelStrip s in strips.Values) s.RowTitleWidth = w;

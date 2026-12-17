@@ -2185,6 +2185,13 @@ static class MixerTests
             });
             Check("device tiles", "in a narrow window the look button stays in it, and an arrow shows more tiles to the right",
                 narrow == "True False True 0", "button inside, left arrow, right arrow, scroll: " + narrow);
+            string grid = Ui(delegate
+            {
+                Rectangle bell = form.RestingSwitch.Bounds, auto = form.AutoHideButton.Bounds;
+                return (auto.Top >= bell.Bottom && bell.Left >= form.TileStrip.Right && auto.Right <= form.AutoHideButton.Parent.ClientSize.Width) +
+                    " bell=" + bell + " auto=" + auto;
+            });
+            Check("device tiles", "top-bar buttons sit in a 2-row grid to the right of the device tiles", grid.StartsWith("True "), grid);
 
             string end = Ui(delegate
             {
