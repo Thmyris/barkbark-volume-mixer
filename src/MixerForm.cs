@@ -115,6 +115,7 @@ namespace BarkBarkMixer
         bool userSized;
         bool userMoved;
         bool placing;   // true while the form itself sets Bounds, so OnLocationChanged ignores it
+        bool allowClose;   // true only for intentional exits (confirmed Exit, install/update, no taskbar)
         Size sizeAtResizeBegin;
 
         public int ShowRequests;   // how often another copy asked this one to come forward
@@ -250,7 +251,7 @@ namespace BarkBarkMixer
             };
             if (!TestMode) updateTimer.Start();
             tray.BalloonTipClicked += delegate { if (pendingRelease != null) AskAndUpdate(pendingRelease); };
-            ExitForUpdate = Close;
+            ExitForUpdate = ForceClose;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             Application.AddMessageFilter(this);
 
@@ -636,6 +637,23 @@ namespace BarkBarkMixer
         {
             base.OnResizeEnd(e);
             if (Size != sizeAtResizeBegin) userSized = true;
+        }
+
+        void ForceClose()
+        {
+            allowClose = true;
+            Close();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!allowClose && e.CloseReason != CloseReason.WindowsShutDown)
+            {
+                e.Cancel = true;
+                CloseToTray();
+                return;
+            }
+            base.OnFormClosing(e);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
@@ -1352,7 +1370,7 @@ namespace BarkBarkMixer
         void AskExit()
         {
             if (ConfirmExit("Exit " + App.Name + "?\n\nSaved app levels and locked device volumes won't be applied while it isn't running."))
-                Close();
+                ForceClose();
         }
 
         // A left click opens the mixer, or hides it when it was already in front.
@@ -1367,7 +1385,7 @@ namespace BarkBarkMixer
         {
             if (!TaskbarPresent())
             {
-                Close();
+                ForceClose();
                 return;
             }
             timer.Stop();
@@ -1544,7 +1562,7 @@ namespace BarkBarkMixer
                 exitEvent = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, ExitEventName(ProcessId));
                 exitWait = System.Threading.ThreadPool.RegisterWaitForSingleObject(exitEvent, delegate
                 {
-                    try { BeginInvoke((MethodInvoker)Close); } catch (InvalidOperationException) { }   // already closing
+                    try { BeginInvoke((MethodInvoker)ForceClose); } catch (InvalidOperationException) { }   // already closing
                 }, null, System.Threading.Timeout.Infinite, true);
             }
             catch (Exception ex) { Log.Write(ex); }

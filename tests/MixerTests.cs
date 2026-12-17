@@ -29,7 +29,7 @@ static class MixerTests
     [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
 
     const int WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202, WM_MOUSEWHEEL = 0x20A, WM_KEYDOWN = 0x100;
-    const int WM_SYSCOMMAND = 0x112, SC_CLOSE = 0xF060;
+    const int WM_SYSCOMMAND = 0x112, SC_CLOSE = 0xF060, WM_CLOSE = 0x0010;
     const int MK_LBUTTON = 1, VK_UP = 0x26, VK_NEXT = 0x22, VK_M = 0x4D, VK_ESCAPE = 0x1B;
 
     // Budgets. Reaction: from a change to the result being visible (UI -> audio, audio -> UI).
@@ -832,6 +832,14 @@ static class MixerTests
         PostMessage(h, MixerForm.ShowMessage, IntPtr.Zero, IntPtr.Zero);
         bool back = WaitUntil(delegate { return Ui(delegate { return form.Visible && form.Polling; }); }, 1000, out ms);
         Check("tray", "clicking it while the mixer is in front hides it; starting the program again brings it back", hid && back, ms + " ms");
+
+        // External WM_CLOSE (e.g. taskbar "Close window" or a window-closing tool) hides to tray instead of killing it.
+        PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        bool wmHid = WaitUntil(delegate { return !Ui(delegate { return form.Visible; }); }, 1000, out ms);
+        string wmState = Ui(delegate { return form.IsDisposed + " " + form.Polling; });
+        Check("tray", "a direct WM_CLOSE hides to the tray instead of exiting the program", wmHid && wmState == "False False", ms + " ms, disposed/polling " + wmState);
+        PostMessage(h, MixerForm.ShowMessage, IntPtr.Zero, IntPtr.Zero);
+        WaitUntil(delegate { return Ui(delegate { return form.Visible; }); }, 1000, out ms);
 
         PostKey(h, VK_ESCAPE);
         bool escHid = WaitUntil(delegate { return !Ui(delegate { return form.Visible; }); }, 1000, out ms);
