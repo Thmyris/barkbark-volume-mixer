@@ -2086,23 +2086,45 @@ namespace BarkBarkMixer
         static int Pct(float v) { return (int)Math.Round(v * 100f); }
 
         // A level that cannot be read leaves the channel as it was (see Mixer.ReadMaster, AppGroup.Read).
+        // Meters show each channel's audio regardless of its own slider (pre-fader): Windows already
+        // meters sessions before their own volume, and on the device we undo DeviceGains / fallback
+        // to the unmuted sessions so lowering or muting the system volume does not hide the meter.
         internal void UpdateLevels()
         {
             float level;
             bool mute;
-            if (mixer.HasDevice)
-            {
-                if (mixer.ReadMaster(out level, out mute)) deviceStrip.SetState(Pct(level), mute);
-                deviceStrip.SetPeak(mixer.MasterPeak);
-            }
+            float maxWeighted = 0f;
             foreach (AppGroup g in mixer.Groups)
             {
                 ChannelStrip s;
-                if (!strips.TryGetValue(g.Key, out s)) continue;
-                if (g.Read(out level, out mute)) s.SetState(Pct(level), mute);
-                // Windows meters an app before its own level, so it is applied here: the meter shows
-                // what the app sends on, and follows the slider while it is dragged.
-                s.SetPeak(g.Peak * s.Percent / 100f);
+                bool hasStrip = strips.TryGetValue(g.Key, out s);
+                if (g.Read(out level, out mute))
+                {
+                    if (hasStrip) s.SetState(Pct(level), mute);
+                }
+                else
+                {
+                    level = hasStrip ? s.Percent / 100f : 1f;
+                    mute = hasStrip && s.Muted;
+                }
+                float peak = g.Peak;
+                if (hasStrip) s.SetPeak(peak);
+                if (!mute)
+                {
+                    float w = peak * level;
+                    if (w > maxWeighted) maxWeighted = w;
+                }
+            }
+            if (mixer.HasDevice)
+            {
+                if (mixer.ReadMaster(out level, out mute)) deviceStrip.SetState(Pct(level), mute);
+                float masterPeak = mixer.MasterPeak;
+                if (mixer.MasterLocked && mixer.Device != null)
+                {
+                    float gain = mixer.Gains.Get(mixer.Device.Id);
+                    if (gain > 0.001f) masterPeak = Math.Min(1f, masterPeak / gain);
+                }
+                deviceStrip.SetPeak(Math.Max(masterPeak, maxWeighted));
             }
         }
 

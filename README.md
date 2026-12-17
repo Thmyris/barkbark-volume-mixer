@@ -38,8 +38,8 @@ the GitHub CLI signed in (`gh auth login`).
 - **Devices:** tiles on top. Click one to make it the Windows default and show its apps (shown one
   underlined, default marked "Default"). They scroll when they don't fit (end arrows or wheel) and
   reorder by drag or "Move left" / "Move right".
-- **Channels:** the device, then one per app, each with level, mute and peak meter (an app's after
-  its own level). A peak cap falls back from the last peak, slowly at first.
+- **Channels:** the device, then one per app, each with level, mute and peak meter (showing each
+  channel's audio regardless of its slider). A peak cap falls back from the last peak, slowly at first.
 - **Always current:** apps appear within about 0.25 s and leave when they exit; nothing is cached
   from events, so a missed notification can't leave a stale or missing slider. While the window is
   open nothing moves: new apps go last, stopped ones stay greyed until it reopens.

@@ -6,6 +6,8 @@ app's update box shows as "What's new").
 
 ## Unreleased (since v1.1)
 
+- Changed peak meters for apps, System Sounds, and the device to show the audio level regardless of
+  each channel's volume slider.
 - Added levels for apps that aren't playing: a greyed row's slider sets the level the app gets
   whenever it plays, also from the tray. A bell button shows up to 10 recent apps that aren't playing.
 - Windows' installed apps list says "BarkBark Volume Mixer vX.Y" instead of "... version X.Y"

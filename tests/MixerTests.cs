@@ -1496,13 +1496,13 @@ static class MixerTests
             Check("sound", "its meter lights the segments for that level", Math.Abs(lit - want) <= 1, lit + " lit, " + want + " expected");
             Check("sound", "the device's meter moves with it", master >= amp / 4, F(20 * Math.Log10(Math.Max(master, 1e-6f))) + " dB");
 
-            // Windows meters an app before its own level; the mixer applies the level itself.
+            // The app's meter shows its audio regardless of its own slider (pre-fader).
             Ui(delegate { StripOf(pid).UserSetPercent(50); return 0; });
             Thread.Sleep(300);
             float half = MaxOver(400, delegate { AppGroup g = GroupOf(pid); return g != null ? g.Peak : 0f; });
             float shownHalf = MaxOver(400, delegate { ChannelStrip s = StripOf(pid); return s != null ? s.ShownPeak : 0f; });
             double shownDb = -60.0 * (1 - shownHalf);   // the meter's scale: 0 = -60 dB, 1 = 0 dB
-            Check("sound", "at level 50 the app's meter shows 6 dB less (-36 dB, within 2 dB)", Math.Abs(shownDb + 36) <= 2, F(shownDb) + " dB");
+            Check("sound", "at level 50 the app's meter still shows -30 dB (within 2 dB)", Math.Abs(shownDb + 30) <= 2, F(shownDb) + " dB");
             Ui(delegate { StripOf(pid).UserToggleMute(); return 0; });
             Thread.Sleep(300);
             float muted = MaxOver(400, delegate { AppGroup g = GroupOf(pid); return g != null ? g.Peak : 0f; });
@@ -1613,12 +1613,14 @@ static class MixerTests
             Ui(delegate { form.DeviceStrip.UserSetPercent(50); return 0; });
             Thread.Sleep(400);
             float half = MaxOver(400, delegate { return form.Mixer.MasterPeak; });
+            float shownDev = MaxOver(300, delegate { return form.DeviceStrip.ShownPeak; });
             float app = MaxOver(300, delegate { ChannelStrip s = StripOf(pid); return s != null ? s.ShownPeak : 0f; });
             int appPct = Ui(delegate { return StripOf(pid).Percent; });
-            double dFull = 20 * Math.Log10(Math.Max(full, 1e-6f)), dHalf = 20 * Math.Log10(Math.Max(half, 1e-6f)), dApp = -60.0 * (1 - app);
-            Check("device gain", "with sound: the device meter drops 6 dB at 50 (-30 to -36 dB, within 2 dB); the app keeps 100 and its meter -30 dB",
-                Math.Abs(dFull + 30) <= 2 && Math.Abs(dHalf + 36) <= 2 && appPct == 100 && Math.Abs(dApp + 30) <= 2,
-                "device " + F(dFull) + " -> " + F(dHalf) + " dB, app " + appPct + " at " + F(dApp) + " dB, on " + target.Name);
+            double dFull = 20 * Math.Log10(Math.Max(full, 1e-6f)), dHalf = 20 * Math.Log10(Math.Max(half, 1e-6f));
+            double dShownDev = -60.0 * (1 - shownDev), dApp = -60.0 * (1 - app);
+            Check("device gain", "with sound: Windows' output drops 6 dB at 50 (-30 to -36 dB), while both device and app meters keep -30 dB",
+                Math.Abs(dFull + 30) <= 2 && Math.Abs(dHalf + 36) <= 2 && Math.Abs(dShownDev + 30) <= 2 && appPct == 100 && Math.Abs(dApp + 30) <= 2,
+                "output " + F(dFull) + " -> " + F(dHalf) + " dB, device meter " + F(dShownDev) + " dB, app " + appPct + " at " + F(dApp) + " dB, on " + target.Name);
             StopProbe("GS");
         }
         finally
