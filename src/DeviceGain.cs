@@ -156,7 +156,8 @@ namespace BarkBarkMixer
             public int OnSessionCreated(object session)
             {
                 try { if (gain >= 0) Apply(session, gain); }
-                finally { Session.FinalRelease(session); }
+                // One reference, not all: another watcher (SessionWatch) may hold this wrapper right now.
+                finally { CoreAudio.Release(session); }
                 return 0;
             }
         }
