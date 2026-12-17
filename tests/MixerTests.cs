@@ -45,7 +45,7 @@ static class MixerTests
     static double ctorMs = -1, shownMs = -1, firstPaintMs = -1;
     static readonly List<string> probeTags = new List<string>();
     static readonly Dictionary<string, int> probePids = new Dictionary<string, int>();
-    static volatile bool exitClicked, closedByExit;
+    static volatile bool exitClicked, exitDeclinedKept, closedByExit;
     // "Start with Windows" writes here in tests, never to the real Run key.
     const string ScratchKey = @"Software\BarkBarkVolumeMixerTest";
     static string realStartupBefore;
@@ -87,7 +87,8 @@ static class MixerTests
             worker.Start();
         };
         Application.Run(form);
-        Check("tray", "Exit in the tray menu ends the program", closedByExit, exitClicked ? "" : "never clicked");
+        Check("tray", "Exit in the tray menu asks to confirm (No keeps it running, Yes ends it)", exitDeclinedKept && closedByExit,
+            exitClicked ? "declinedKept=" + exitDeclinedKept + ", closed=" + closedByExit : "never clicked");
         Line(string.Format("SUMMARY failures={0}", failures));
         File.WriteAllText(Path.Combine(outDir, "results.txt"), report.ToString());
         return failures;
@@ -165,8 +166,20 @@ static class MixerTests
                 QuietWindows.RefusedActivations + " activations refused)",
                 QuietWindows.ForegroundHits == 0 && !QuietWindows.ForegroundIsSelf(),
                 string.Join("; ", QuietWindows.ForegroundLog.ToArray()));
-            // Ends the run the way a user ends the program; Main checks it worked.
-            try { form.Invoke((MethodInvoker)delegate { exitClicked = true; MenuItem("Exit").PerformClick(); }); } catch { }
+            // Ends the run the way a user ends the program; Main checks it asked to confirm and worked.
+            Func<string, bool> confirmExitBefore = MixerForm.ConfirmExit;
+            try
+            {
+                bool allowExit = false;
+                int prompts = 0;
+                MixerForm.ConfirmExit = delegate(string text) { prompts++; return allowExit; };
+                form.Invoke((MethodInvoker)delegate { exitClicked = true; MenuItem("Exit").PerformClick(); });
+                exitDeclinedKept = prompts == 1 && !form.IsDisposed;
+                allowExit = true;
+                form.Invoke((MethodInvoker)delegate { MenuItem("Exit").PerformClick(); });
+            }
+            catch { }
+            finally { MixerForm.ConfirmExit = confirmExitBefore; }
             long ms;
             closedByExit = WaitUntil(delegate { return form.IsDisposed; }, 3000, out ms);
             if (!closedByExit) try { form.Invoke((MethodInvoker)delegate { form.Close(); }); } catch { }

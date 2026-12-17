@@ -698,6 +698,10 @@ namespace BarkBarkMixer
         {
             return MessageBox.Show(text, App.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK;
         };
+        internal static Func<string, bool> ConfirmExit = delegate(string text)
+        {
+            return MessageBox.Show(text, App.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        };
         internal static Action<string> RunHelper = Updater.LaunchHelper;
         internal static string UpdateAppDir = Application.StartupPath;
         internal static bool RelaunchAfterUpdate = true, HelperVisible = true;
@@ -1300,7 +1304,7 @@ namespace BarkBarkMixer
             trayMenu.Items.Add(startItem);
             trayMenu.Items.Add(updateItem);
             trayMenu.Items.Add(new ToolStripSeparator());
-            trayMenu.Items.Add(new ToolStripMenuItem("Exit", null, delegate { Close(); }));
+            trayMenu.Items.Add(new ToolStripMenuItem("Exit", null, delegate { AskExit(); }));
             trayMenu.ShowImageMargin = false;
             trayMenu.ShowCheckMargin = true;
             trayMenu.Opening += delegate { UpdateTrayMenu(); };
@@ -1343,6 +1347,12 @@ namespace BarkBarkMixer
             try { Startup.Set(Application.ExecutablePath, !Startup.IsOn(Application.ExecutablePath)); }
             catch (Exception ex) { Log.Write(ex); }
             UpdateTrayMenu();
+        }
+
+        void AskExit()
+        {
+            if (ConfirmExit("Exit " + App.Name + "?\n\nSaved app levels and locked device volumes won't be applied while it isn't running."))
+                Close();
         }
 
         // A left click opens the mixer, or hides it when it was already in front.

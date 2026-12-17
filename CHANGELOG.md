@@ -6,6 +6,8 @@ app's update box shows as "What's new").
 
 ## Unreleased (since v1.1)
 
+- Added a confirmation prompt when choosing Exit from the tray menu so the mixer isn't closed by
+  accident.
 - Fixed the window shifting toward the center when switching output devices; a moved window stays
   where you put it.
 - Changed peak meters for apps, System Sounds, and the device to show the audio level regardless of
