@@ -722,11 +722,16 @@ static class MixerTests
         if (other.Length == 0) { Info("only one output device; device switch skipped"); return; }
         int b = probePids["B"];
         string orderBefore = Ui(delegate { return Titles(); });
+        Point locBefore = Ui(delegate { return form.Location; });
+        Point moved = new Point(locBefore.X + 40, locBefore.Y + 30);
+        Ui(delegate { form.Location = moved; return 0; });
         // As a click on its tile does. The click asks Windows to make it the default; the test only
         // records that (MixerForm.SetDefaultDevice), so the real default stays and the device is
         // shown as a picked, non-default one.
         lock (defaultRequests) defaultRequests.Clear();
         Ui(delegate { foreach (DeviceTile t in form.DeviceTiles) if (t.DeviceId == other) t.Pick(); return 0; });
+        Point locOther = Ui(delegate { return form.Location; });
+        Check("device switch", "switching output device keeps the window where the user moved it", locOther == moved, moved + " -> " + locOther);
         string asked = string.Join(", ", defaultRequests.ToArray());
         Check("device switch", "clicking a device's tile asks Windows to make it the default", asked == other, asked);
         IPolicyConfig pc = CoreAudio.PolicyConfig();
@@ -745,6 +750,9 @@ static class MixerTests
         string still = Ui(delegate { return form.Mixer.Device.Id; });
         Check("device switch", "a picked device stays picked", still == other, still);
         Ui(delegate { form.PickDevice(def); return 0; });
+        Point locBack = Ui(delegate { return form.Location; });
+        Check("device switch", "switching back to the default device keeps the window in place", locBack == moved, moved + " -> " + locBack);
+        Ui(delegate { form.Location = locBefore; return 0; });
         state = Ui(delegate { return (form.Mixer.Device.Id == def) + " " + form.Mixer.FollowDefault + " " + (StripOf(b) != null); });
         Check("device switch", "picking the default again follows the default and shows its apps", state == "True True True", state);
         string orderAfter = Ui(delegate { return Titles(); });

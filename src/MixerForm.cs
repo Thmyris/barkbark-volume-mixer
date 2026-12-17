@@ -113,6 +113,8 @@ namespace BarkBarkMixer
         readonly Dictionary<Control, string> tipText = new Dictionary<Control, string>();
         bool rowsLook;   // the row look; saved in settings.txt
         bool userSized;
+        bool userMoved;
+        bool placing;   // true while the form itself sets Bounds, so OnLocationChanged ignores it
         Size sizeAtResizeBegin;
 
         public int ShowRequests;   // how often another copy asked this one to come forward
@@ -538,17 +540,26 @@ namespace BarkBarkMixer
             timer.Start();
         }
 
+        void Place(Rectangle bounds)
+        {
+            bool was = placing;
+            placing = true;
+            try { Bounds = bounds; }
+            finally { placing = was; }
+        }
+
         void FitAndCenter()
         {
             userSized = false;
+            userMoved = false;
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             Size size = FitSize(wa);
             if (TestMode)
             {
-                Bounds = new Rectangle(SystemInformation.VirtualScreen.Right + 200, 0, size.Width, size.Height);
+                Place(new Rectangle(SystemInformation.VirtualScreen.Right + 200, 0, size.Width, size.Height));
                 return;
             }
-            Bounds = new Rectangle(wa.X + (wa.Width - size.Width) / 2, wa.Y + (wa.Height - size.Height) / 2, size.Width, size.Height);
+            Place(new Rectangle(wa.X + (wa.Width - size.Width) / 2, wa.Y + (wa.Height - size.Height) / 2, size.Width, size.Height));
             KeepOnScreen();
         }
 
@@ -589,23 +600,30 @@ namespace BarkBarkMixer
             if (b.Bottom > wa.Bottom) b.Y = wa.Bottom - b.Height;
             if (b.X < wa.X) b.X = wa.X;
             if (b.Y < wa.Y) b.Y = wa.Y;
-            Bounds = b;
+            Place(b);
         }
 
-        // Grows or shrinks the window to fit, keeping its centre, unless the user resized it.
+        // Grows or shrinks the window to fit, keeping its centre (or its top-left corner once moved),
+        // unless the user resized it.
         internal void Refit() { Refit(false); }
 
         // keepCorner: keeps the top left corner instead, so the rows already there stay put on the
-        // screen when a new one is added at the end.
+        // screen when a new one is added at the end, or when the device changes / user moved the window.
         void Refit(bool keepCorner)
         {
             if (userSized || WindowState != FormWindowState.Normal || !Visible) return;
             Size size = FitSize(Screen.FromRectangle(Bounds).WorkingArea);
             if (size == Size) return;
             Point c = new Point(Left + Width / 2, Top + Height / 2);
-            Bounds = keepCorner ? new Rectangle(Left, Top, size.Width, size.Height)
-                                : new Rectangle(c.X - size.Width / 2, c.Y - size.Height / 2, size.Width, size.Height);
+            Place((keepCorner || userMoved) ? new Rectangle(Left, Top, size.Width, size.Height)
+                                            : new Rectangle(c.X - size.Width / 2, c.Y - size.Height / 2, size.Width, size.Height));
             KeepOnScreen();
+        }
+
+        protected override void OnLocationChanged(EventArgs e)
+        {
+            base.OnLocationChanged(e);
+            if (loaded && Visible && !placing && WindowState == FormWindowState.Normal) userMoved = true;
         }
 
         protected override void OnResizeBegin(EventArgs e)
@@ -1816,7 +1834,7 @@ namespace BarkBarkMixer
             order.AddRange(next);
             for (int i = 0; i < order.Count; i++) order[i].TabIndex = i;
             LayoutStrips();
-            Refit(keep);
+            Refit(keep || (Visible && WindowState != FormWindowState.Minimized));
         }
 
         void RemoveStrip(string key)

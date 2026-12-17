@@ -6,6 +6,8 @@ app's update box shows as "What's new").
 
 ## Unreleased (since v1.1)
 
+- Fixed the window shifting toward the center when switching output devices; a moved window stays
+  where you put it.
 - Changed peak meters for apps, System Sounds, and the device to show the audio level regardless of
   each channel's volume slider.
 - Added levels for apps that aren't playing: a greyed row's slider sets the level the app gets
