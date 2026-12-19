@@ -1449,8 +1449,8 @@ static class MixerTests
         return Ui(delegate { return Math.Min(form.Strips[0].Width, form.ScrollBar.Maximum - form.ScrollBar.LargeChange + 1); });
     }
 
-    // The cap's movement, tick by tick (the window calls SetPeak once per 33 ms tick), on a strip
-    // of its own so the real device's meter does not move it.
+    // The bar and peak cap's movement, tick by tick (33 ms ticks), on a strip of its own so the
+    // real device's meter does not move it (foobar2000 ballistics: 30 dB/s fall, 500 ms cap hold).
     static void TestPeakCap()
     {
         string r = Ui(delegate
@@ -1460,34 +1460,36 @@ static class MixerTests
                 s.Size = form.DeviceStrip.Size;
                 s.SetPeak(0.5f);
                 float top = s.CapPeak;
-                int topSegment = s.CapSegmentShown;
-                int ticks = 0, leftAt = -1, barFellAt = -1;
-                while (ticks < 15)
+                int ticks = 0, capFellAt = -1, barFellAt = -1, barEmptyAt = -1;
+                while (s.CapPeak > 0f && ticks < 1000)
                 {
                     s.SetPeak(0f); ticks++;
-                    if (leftAt < 0 && s.CapSegmentShown < topSegment) leftAt = ticks;
+                    if (capFellAt < 0 && s.CapPeak < top) capFellAt = ticks;
                     if (barFellAt < 0 && s.ShownPeak < top) barFellAt = ticks;
+                    if (barEmptyAt < 0 && s.ShownPeak == 0f) barEmptyAt = ticks;
                 }
-                float drop = top - s.CapPeak;   // half a second after the peak
-                while (s.CapPeak > 0f && ticks < 1000) { s.SetPeak(0f); ticks++; }
                 s.SetPeak(0.25f);
                 float low = s.CapPeak;
                 s.SetPeak(1f);
                 float high = s.CapPeak;
-                return string.Format(CultureInfo.InvariantCulture, "{0} {1:0.000} {2} {3:0.000} {4:0.000} {5:0.000} {6}", leftAt, drop, ticks, low, high, top, barFellAt);
+                return string.Format(CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4:0.000} {5:0.000} {6:0.000}", capFellAt, barFellAt, barEmptyAt, ticks, low, high, top);
             }
         });
         string[] v = r.Split(' ');
-        int leftTicks = int.Parse(v[0]);
-        float fallen = float.Parse(v[1], CultureInfo.InvariantCulture);
-        int emptyTicks = int.Parse(v[2]);
-        int barFell = int.Parse(v[6]);
-        Check("meter", "the bar stays at a peak for 50 ms: it falls on the first update at least 50 ms later",
-            barFell > 0 && barFell * MixerForm.TickMs >= 50 && (barFell - 1) * MixerForm.TickMs < 50, barFell < 0 ? "never fell" : "fell after " + barFell * MixerForm.TickMs + " ms");
-        Check("meter", "the peak cap starts falling soon: it leaves the peak's segment within 0.3 s", leftTicks > 0 && leftTicks * 33 <= 300, leftTicks < 0 ? "still there after 0.5 s" : leftTicks * 33 + " ms");
-        Check("meter", "falls slowly at first: less than a tenth of the meter in its first half second", fallen > 0.01f && fallen < 0.1f, v[1] + " of the meter");
-        Check("meter", "and gathers speed, reaching the bottom within 2 s of a peak at 0.9 of the meter", Near(float.Parse(v[5], CultureInfo.InvariantCulture), 0.9f) && emptyTicks * 33 <= 2000, "peak " + v[5] + ", empty after " + emptyTicks * 33 + " ms");
-        Check("meter", "a new peak lifts it at once", float.Parse(v[3], CultureInfo.InvariantCulture) > 0.7f && v[4] == "1.000", "after -12 dB " + v[3] + ", after 0 dB " + v[4]);
+        int capFell = int.Parse(v[0]);
+        int barFell = int.Parse(v[1]);
+        int barEmpty = int.Parse(v[2]);
+        int capEmpty = int.Parse(v[3]);
+        Check("meter", "the bar falls smoothly right away at ~30 dB/s (empties from -6 dB in ~1.8 s)",
+            barFell == 1 && barEmpty * MixerForm.TickMs >= 1600 && barEmpty * MixerForm.TickMs <= 2000,
+            "fell at tick " + barFell + ", empty after " + barEmpty * MixerForm.TickMs + " ms");
+        Check("meter", "the peak cap holds for 500 ms before falling",
+            capFell > 0 && capFell * MixerForm.TickMs >= ChannelStrip.CapHoldMs && (capFell - 1) * MixerForm.TickMs < ChannelStrip.CapHoldMs,
+            capFell < 0 ? "never fell" : "fell after " + capFell * MixerForm.TickMs + " ms");
+        Check("meter", "and falls smoothly at ~30 dB/s, reaching the bottom in ~2.3 s from -6 dB",
+            Near(float.Parse(v[6], CultureInfo.InvariantCulture), 0.9f) && capEmpty * MixerForm.TickMs >= 2100 && capEmpty * MixerForm.TickMs <= 2600,
+            "peak " + v[6] + ", empty after " + capEmpty * MixerForm.TickMs + " ms");
+        Check("meter", "a new peak lifts it at once", float.Parse(v[4], CultureInfo.InvariantCulture) > 0.7f && v[5] == "1.000", "after -12 dB " + v[4] + ", after 0 dB " + v[5]);
     }
 
     // Real sound: a quiet tone (-30 dBFS) on the device the user named, never another one. The

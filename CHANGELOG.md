@@ -6,6 +6,8 @@ app's update box shows as "What's new").
 
 ## Unreleased (since v1.1)
 
+- Changed peak meter ballistics to match foobar2000: smooth 30 dB/s bar decay with a 500 ms peak
+  cap hold followed by 30 dB/s falloff.
 - Made `install.ps1` restart the mixer in the tray (un-elevated) after installing, instead of
   leaving it closed after stopping the previous copy.
 - Arranged the top-right toolbar buttons into a compact 2x3 grid (2 rows, up to 3 columns) aligned
