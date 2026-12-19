@@ -13,10 +13,9 @@ namespace BarkBarkMixer
     public sealed class ChannelStrip : Control
     {
         const float MeterFloorDb = -60f;   // the meter's bottom; 0 dB is its top
-        // foobar2000 peak meter ballistics: bar falls smoothly at 30 dB/s (no sticky hold on the
-        // bar itself), while the peak cap holds at the peak for 500 ms before falling at 30 dB/s.
-        const float BarFallDbPerSec = 30f;
-        const float MeterFallPerTick = (BarFallDbPerSec / -MeterFloorDb) * (MixerForm.TickMs / 1000f);
+        // Main bar falls quickly right away (0.04/tick ≈ 73 dB/s at 33 ms ticks) for snappy
+        // responsiveness; the peak cap uses foobar2000-style ballistics (500 ms hold, 30 dB/s fall).
+        const float MeterFallPerTick = 0.04f;
         public const int CapHoldMs = 500;
         public const int CapHoldTicks = (CapHoldMs + MixerForm.TickMs - 1) / MixerForm.TickMs - 1;
         const float CapFallDbPerSec = 30f;

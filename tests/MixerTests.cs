@@ -1450,7 +1450,7 @@ static class MixerTests
     }
 
     // The bar and peak cap's movement, tick by tick (33 ms ticks), on a strip of its own so the
-    // real device's meter does not move it (foobar2000 ballistics: 30 dB/s fall, 500 ms cap hold).
+    // real device's meter does not move it (fast ~73 dB/s bar fall, 500 ms cap hold + 30 dB/s cap fall).
     static void TestPeakCap()
     {
         string r = Ui(delegate
@@ -1480,8 +1480,8 @@ static class MixerTests
         int barFell = int.Parse(v[1]);
         int barEmpty = int.Parse(v[2]);
         int capEmpty = int.Parse(v[3]);
-        Check("meter", "the bar falls smoothly right away at ~30 dB/s (empties from -6 dB in ~1.8 s)",
-            barFell == 1 && barEmpty * MixerForm.TickMs >= 1600 && barEmpty * MixerForm.TickMs <= 2000,
+        Check("meter", "the bar falls quickly right away at ~73 dB/s (empties from -6 dB in ~0.76 s)",
+            barFell == 1 && barEmpty * MixerForm.TickMs >= 650 && barEmpty * MixerForm.TickMs <= 900,
             "fell at tick " + barFell + ", empty after " + barEmpty * MixerForm.TickMs + " ms");
         Check("meter", "the peak cap holds for 500 ms before falling",
             capFell > 0 && capFell * MixerForm.TickMs >= ChannelStrip.CapHoldMs && (capFell - 1) * MixerForm.TickMs < ChannelStrip.CapHoldMs,
