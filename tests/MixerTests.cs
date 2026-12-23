@@ -1397,6 +1397,7 @@ static class MixerTests
         Check("meter", "a peak cap in a color of its own sits on top of the bar", v[5] == "True", "cap on top " + v[5]);
         TestMeterEdges();
         TestPeakCap();
+        TestLoopbackFilter();
     }
 
     // A meter update repaints only MeterRect, so nothing of the meter may be drawn outside it: an
@@ -1490,6 +1491,66 @@ static class MixerTests
             Near(float.Parse(v[6], CultureInfo.InvariantCulture), 0.9f) && capEmpty * MixerForm.TickMs >= 2100 && capEmpty * MixerForm.TickMs <= 2600,
             "peak " + v[6] + ", empty after " + capEmpty * MixerForm.TickMs + " ms");
         Check("meter", "a new peak lifts it at once", float.Parse(v[4], CultureInfo.InvariantCulture) > 0.7f && v[5] == "1.000", "after -12 dB " + v[4] + ", after 0 dB " + v[5]);
+    }
+
+    // LoopbackFilter: Discord (voice) / loopback capture sessions mirror the endpoint peak in
+    // Windows Core Audio; suppress the mirrored peak when other apps explain it, while keeping
+    // real voice activity intact.
+    static void TestLoopbackFilter()
+    {
+        LoopbackFilter f = new LoopbackFilter();
+        // 1. Background music at 100% + silent Discord voice mirroring ep=0.40 -> Discord suppressed, music kept.
+        float[] r1 = f.Filter("dev1", 0.40f, 0.40f, 1f, new LoopbackFilter.Sample[] {
+            new LoopbackFilter.Sample { Key = "fb", Voice = false, Peak = 0.40f, Level = 1f },
+            new LoopbackFilter.Sample { Key = "dv", Voice = true, Peak = 0.40f, Level = 1f }
+        });
+        // 2. Locked device (gain=0.5) or app at 50%: music pre-fader 0.40, ep=0.20, Discord loopback=0.20 -> Discord suppressed.
+        float[] r2 = f.Filter("dev1", 0.20f, 0.20f, 0.5f, new LoopbackFilter.Sample[] {
+            new LoopbackFilter.Sample { Key = "fb", Voice = false, Peak = 0.40f, Level = 1f },
+            new LoopbackFilter.Sample { Key = "dv", Voice = true, Peak = 0.20f, Level = 1f }
+        });
+        // 3. Engine boundary tick: Discord holds a 10ms-stale peak (0.37) while ep moved to 0.30 -> still suppressed (1-tick debounce).
+        float[] r3 = f.Filter("dev1", 0.30f, 0.30f, 0.5f, new LoopbackFilter.Sample[] {
+            new LoopbackFilter.Sample { Key = "fb", Voice = false, Peak = 0.60f, Level = 1f },
+            new LoopbackFilter.Sample { Key = "dv", Voice = true, Peak = 0.37f, Level = 1f }
+        });
+        // 4. Music silent, someone talking in Discord voice (0.30) -> NOT suppressed (immediate).
+        f.Reset("dev1");
+        float[] r4 = f.Filter("dev1", 0.30f, 0.30f, 1f, new LoopbackFilter.Sample[] {
+            new LoopbackFilter.Sample { Key = "fb", Voice = false, Peak = 0f, Level = 1f },
+            new LoopbackFilter.Sample { Key = "dv", Voice = true, Peak = 0.30f, Level = 1f }
+        });
+        // 5. Quiet music (0.10) + louder Discord voice (ep=0.35) for 2 ticks -> NOT suppressed.
+        f.Filter("dev1", 0.35f, 0.35f, 1f, new LoopbackFilter.Sample[] {
+            new LoopbackFilter.Sample { Key = "fb", Voice = false, Peak = 0.10f, Level = 1f },
+            new LoopbackFilter.Sample { Key = "dv", Voice = true, Peak = 0.35f, Level = 1f }
+        });
+        float[] r5 = f.Filter("dev1", 0.35f, 0.35f, 1f, new LoopbackFilter.Sample[] {
+            new LoopbackFilter.Sample { Key = "fb", Voice = false, Peak = 0.10f, Level = 1f },
+            new LoopbackFilter.Sample { Key = "dv", Voice = true, Peak = 0.35f, Level = 1f }
+        });
+        // 6. Non-voice loopback recorder (e.g. ShadowPlay) learned after 3 ticks mirroring ep, then stays suppressed at 100%.
+        f.Reset("dev1");
+        float[] r6 = null;
+        for (int t = 0; t < 3; t++)
+            r6 = f.Filter("dev1", 0.20f, 0.20f, 1f, new LoopbackFilter.Sample[] {
+                new LoopbackFilter.Sample { Key = "fb", Voice = false, Peak = 0.40f, Level = 0.5f },
+                new LoopbackFilter.Sample { Key = "sp", Voice = false, Peak = 0.20f, Level = 1f }
+            });
+        float[] r6b = f.Filter("dev1", 0.40f, 0.40f, 1f, new LoopbackFilter.Sample[] {
+            new LoopbackFilter.Sample { Key = "fb", Voice = false, Peak = 0.40f, Level = 1f },
+            new LoopbackFilter.Sample { Key = "sp", Voice = false, Peak = 0.40f, Level = 1f }
+        });
+        bool ok = Near(r1[0], 0.40f) && r1[1] == 0f
+            && Near(r2[0], 0.40f) && r2[1] == 0f
+            && Near(r3[0], 0.60f) && r3[1] == 0f
+            && r4[0] == 0f && Near(r4[1], 0.30f)
+            && Near(r5[0], 0.10f) && Near(r5[1], 0.35f)
+            && Near(r6[0], 0.40f) && r6[1] == 0f
+            && Near(r6b[0], 0.40f) && r6b[1] == 0f;
+        Check("meter", "loopback-capture sessions (Discord voice, recorders) do not mirror background audio while real voice still shows", ok,
+            string.Format(CultureInfo.InvariantCulture, "r1={0:0.00}/{1:0.00} r2={2:0.00}/{3:0.00} r3={4:0.00}/{5:0.00} r4={6:0.00}/{7:0.00} r5={8:0.00}/{9:0.00} r6={10:0.00}/{11:0.00} r6b={12:0.00}/{13:0.00}",
+                r1[0], r1[1], r2[0], r2[1], r3[0], r3[1], r4[0], r4[1], r5[0], r5[1], r6[0], r6[1], r6b[0], r6b[1]));
     }
 
     // Real sound: a quiet tone (-30 dBFS) on the device the user named, never another one. The

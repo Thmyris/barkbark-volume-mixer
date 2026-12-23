@@ -6,6 +6,8 @@ app's update box shows as "What's new").
 
 ## Unreleased (since v1.1)
 
+- Fixed Discord (voice) and loopback-capture sessions mirroring whatever else is playing in the
+  background on their peak meters.
 - Updated peak meter ballistics: snappy bar fall (~73 dB/s with no hold delay) paired with a
   foobar2000-style peak cap (500 ms hold followed by smooth 30 dB/s falloff).
 - Made `install.ps1` restart the mixer in the tray (un-elevated) after installing, instead of

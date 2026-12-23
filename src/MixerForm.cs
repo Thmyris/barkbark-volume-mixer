@@ -110,6 +110,7 @@ namespace BarkBarkMixer
         const string RestingPrefix = "resting:";
         bool arrange = true;     // the next SyncStrips puts the channels in the saved order
         string syncedDevice;     // the device SyncStrips last showed
+        readonly LoopbackFilter loopbackFilter = new LoopbackFilter();
         readonly Dictionary<Control, string> tipText = new Dictionary<Control, string>();
         bool rowsLook;   // the row look; saved in settings.txt
         bool userSized;
@@ -2155,15 +2156,22 @@ namespace BarkBarkMixer
         // Meters show each channel's audio regardless of its own slider (pre-fader): Windows already
         // meters sessions before their own volume, and on the device we undo DeviceGains / fallback
         // to the unmuted sessions so lowering or muting the system volume does not hide the meter.
+        // LoopbackFilter strips mirrored endpoint peaks from loopback-capture sessions (such as
+        // Discord voice's AEC / Screen Share stream) when other apps explain the endpoint audio.
         internal void UpdateLevels()
         {
             float level;
             bool mute;
-            float maxWeighted = 0f;
-            foreach (AppGroup g in mixer.Groups)
+            float epBefore = mixer.HasDevice ? mixer.MasterPeak : 0f;
+            IList<AppGroup> groups = mixer.Groups;
+            List<LoopbackFilter.Sample> samples = new List<LoopbackFilter.Sample>(groups.Count);
+            ChannelStrip[] groupStrips = new ChannelStrip[groups.Count];
+            for (int i = 0; i < groups.Count; i++)
             {
+                AppGroup g = groups[i];
                 ChannelStrip s;
                 bool hasStrip = strips.TryGetValue(g.Key, out s);
+                groupStrips[i] = hasStrip ? s : null;
                 if (g.Read(out level, out mute))
                 {
                     if (hasStrip) s.SetState(Pct(level), mute);
@@ -2173,23 +2181,35 @@ namespace BarkBarkMixer
                     level = hasStrip ? s.Percent / 100f : 1f;
                     mute = hasStrip && s.Muted;
                 }
-                float peak = g.Peak;
-                if (hasStrip) s.SetPeak(peak);
-                if (!mute)
+                samples.Add(new LoopbackFilter.Sample
                 {
-                    float w = peak * level;
+                    Key = g.Key,
+                    Voice = g.Role == "voice",
+                    Peak = g.Peak,
+                    Level = level,
+                    Muted = mute
+                });
+            }
+            float epAfter = mixer.HasDevice ? mixer.MasterPeak : 0f;
+            float gain = mixer.MasterLocked && mixer.Device != null ? mixer.Gains.Get(mixer.Device.Id) : 1f;
+            float[] filtered = loopbackFilter.Filter(mixer.Device != null ? mixer.Device.Id : "", epBefore, epAfter, gain, samples);
+            float maxWeighted = 0f;
+            for (int i = 0; i < samples.Count; i++)
+            {
+                float peak = filtered[i];
+                if (groupStrips[i] != null) groupStrips[i].SetPeak(peak);
+                if (!samples[i].Muted)
+                {
+                    float w = peak * samples[i].Level;
                     if (w > maxWeighted) maxWeighted = w;
                 }
             }
             if (mixer.HasDevice)
             {
                 if (mixer.ReadMaster(out level, out mute)) deviceStrip.SetState(Pct(level), mute);
-                float masterPeak = mixer.MasterPeak;
-                if (mixer.MasterLocked && mixer.Device != null)
-                {
-                    float gain = mixer.Gains.Get(mixer.Device.Id);
-                    if (gain > 0.001f) masterPeak = Math.Min(1f, masterPeak / gain);
-                }
+                float masterPeak = epAfter;
+                if (mixer.MasterLocked && mixer.Device != null && gain > 0.001f)
+                    masterPeak = Math.Min(1f, masterPeak / gain);
                 deviceStrip.SetPeak(Math.Max(masterPeak, maxWeighted));
             }
         }

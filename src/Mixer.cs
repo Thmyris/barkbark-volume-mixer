@@ -954,4 +954,150 @@ namespace BarkBarkMixer
             CoreAudio.Release(enumerator);
         }
     }
+
+    // Windows attaches a process's WASAPI loopback capture stream (AUDCLNT_STREAMFLAGS_LOOPBACK)
+    // to that process's session on the render endpoint, so IAudioMeterInformation.GetPeakValue()
+    // returns max(renderPeak, endpointPeak). Discord's voice process (AEC / Screen Share) and
+    // recorders like ShadowPlay therefore mirror whatever else is playing on the device.
+    // This filter suppresses a session's peak when it mirrors the endpoint peak and the other
+    // unmuted apps already explain that endpoint peak.
+    public sealed class LoopbackFilter
+    {
+        public sealed class Sample
+        {
+            public string Key;
+            public bool Voice;       // Role == "voice" (e.g. Discord voice: opens loopback for AEC)
+            public float Peak;       // raw session peak (0-1)
+            public float Level;      // session volume (0-1)
+            public bool Muted;
+        }
+
+        const float PeakEps = 0.0005f;
+        const float ExplainEps = 0.005f;
+        const int LearnTicks = 3;
+        const int BreakTicks = 2;       // consecutive non-mirroring ticks needed while mirroring background audio
+        const int MirrorHoldTicks = 15; // ~0.5 s after last confirmed mirror
+
+        readonly HashSet<string> learned = new HashSet<string>();
+        readonly Dictionary<string, int> hits = new Dictionary<string, int>();
+        readonly Dictionary<string, int> mirrorHold = new Dictionary<string, int>();
+        readonly Dictionary<string, int> breakCount = new Dictionary<string, int>();
+        string deviceId = "";
+        float prevEp;
+        float prevNonLoopTotal;
+
+        public void Reset(string device)
+        {
+            deviceId = device ?? "";
+            learned.Clear();
+            hits.Clear();
+            mirrorHold.Clear();
+            breakCount.Clear();
+            prevEp = 0f;
+            prevNonLoopTotal = 0f;
+        }
+
+        static bool SamePeak(float a, float b) { return b > 0.0001f && Math.Abs(a - b) <= PeakEps; }
+
+        public float[] Filter(string device, float epBefore, float epAfter, float gain, IList<Sample> samples)
+        {
+            if ((device ?? "") != deviceId) Reset(device);
+            int n = samples.Count;
+            float[] result = new float[n];
+            bool[] matches = new bool[n];
+            bool[] isLoop = new bool[n];
+            float[] contrib = new float[n];
+            float nonMatchingTotal = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                Sample s = samples[i];
+                result[i] = s.Peak;
+                matches[i] = SamePeak(s.Peak, epBefore) || SamePeak(s.Peak, epAfter) || SamePeak(s.Peak, prevEp);
+                isLoop[i] = s.Voice || learned.Contains(s.Key);
+                contrib[i] = s.Muted ? 0f : s.Peak * s.Level * gain;
+                if (!matches[i] && !isLoop[i]) nonMatchingTotal += contrib[i];
+            }
+
+            // Learn non-voice loopback sessions (e.g. ShadowPlay, OBS) when they mirror the endpoint
+            // peak for LearnTicks consecutive ticks while other non-matching sessions explain it.
+            float epMax = Math.Max(epBefore, epAfter);
+            if (epMax > 0.0001f)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    Sample s = samples[i];
+                    if (isLoop[i]) continue;
+                    if (matches[i] && nonMatchingTotal >= epMax - ExplainEps)
+                    {
+                        int h;
+                        hits.TryGetValue(s.Key, out h);
+                        h++;
+                        hits[s.Key] = h;
+                        if (h >= LearnTicks)
+                        {
+                            if (learned.Count >= 256) learned.Clear();
+                            learned.Add(s.Key);
+                            isLoop[i] = true;
+                        }
+                    }
+                    else
+                    {
+                        hits.Remove(s.Key);
+                    }
+                }
+            }
+
+            float nonLoopTotal = 0f;
+            for (int i = 0; i < n; i++)
+                if (!isLoop[i]) nonLoopTotal += contrib[i];
+
+            float explain = Math.Max(nonLoopTotal, prevNonLoopTotal);
+            for (int i = 0; i < n; i++)
+            {
+                if (!isLoop[i]) continue;
+                Sample s = samples[i];
+                float pk = s.Peak;
+                int hold;
+                mirrorHold.TryGetValue(s.Key, out hold);
+                if (pk <= 0.0001f)
+                {
+                    breakCount.Remove(s.Key);
+                    if (hold > 0) mirrorHold[s.Key] = hold - 1;
+                    continue;
+                }
+                bool mirrored = false;
+                if (matches[i])
+                {
+                    float matchedEp = SamePeak(pk, epAfter) ? epAfter : SamePeak(pk, epBefore) ? epBefore : prevEp;
+                    mirrored = explain >= matchedEp - ExplainEps;
+                }
+                if (mirrored)
+                {
+                    result[i] = 0f;
+                    mirrorHold[s.Key] = MirrorHoldTicks;
+                    breakCount.Remove(s.Key);
+                }
+                else if (hold > 0 && explain > 0.0001f)
+                {
+                    // Loopback's 10 ms packet can lag one poll tick behind ep on dynamic audio;
+                    // require BreakTicks consecutive non-mirroring ticks before showing voice.
+                    int b;
+                    breakCount.TryGetValue(s.Key, out b);
+                    b++;
+                    breakCount[s.Key] = b;
+                    if (b < BreakTicks) result[i] = 0f;
+                    else mirrorHold.Remove(s.Key);
+                }
+                else
+                {
+                    breakCount.Remove(s.Key);
+                    if (hold > 0) mirrorHold[s.Key] = hold - 1;
+                }
+            }
+
+            prevEp = epAfter;
+            prevNonLoopTotal = nonLoopTotal;
+            return result;
+        }
+    }
 }
