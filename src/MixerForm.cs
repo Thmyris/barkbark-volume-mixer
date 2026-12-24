@@ -70,7 +70,7 @@ namespace BarkBarkMixer
         readonly NamesButton namesButton;
         readonly AutoHideButton autoHideButton;
         readonly RestingButton restingButton;
-        bool showResting;   // the bell button is on: apps that aren't playing show, greyed (AppLevels)
+        bool showResting;   // the recent-apps button is on: apps that aren't playing show, greyed (AppLevels)
         bool autoHide;   // the auto-hide button is on
         int autoHiddenAt = Environment.TickCount - 100000;
         bool eyeShown, namesShown;   // whether those two buttons are in the top bar
@@ -100,7 +100,7 @@ namespace BarkBarkMixer
         // greyed row, and each row's order key lets a channel coming back take its row again.
         readonly HashSet<ChannelStrip> ended = new HashSet<ChannelStrip>();
         readonly Dictionary<ChannelStrip, string> stripOrderKey = new Dictionary<ChannelStrip, string>();
-        // Rows of apps that aren't playing, shown by the bell button, and every row's app (AppLevels).
+        // Rows of apps that aren't playing, shown by the recent-apps button, and every row's app (AppLevels).
         public const int MaxResting = 10;
         readonly HashSet<ChannelStrip> resting = new HashSet<ChannelStrip>();
         readonly Dictionary<ChannelStrip, string> stripAppKey = new Dictionary<ChannelStrip, string>();
@@ -1242,7 +1242,7 @@ namespace BarkBarkMixer
             SyncStrips();
         }
 
-        // The bell button: remembered.
+        // The recent-apps button: remembered.
         internal void SetShowResting(bool on)
         {
             if (on == showResting) return;
@@ -1748,7 +1748,7 @@ namespace BarkBarkMixer
                 ChannelStrip s;
                 if (!strips.TryGetValue(g.Key, out s))
                 {
-                    // The row it had: greyed since it ended, or shown by the bell button.
+                    // The row it had: greyed since it ended, or shown by the recent-apps button.
                     s = keep ? EndedRowOf(Mixer.OrderKey(g)) : null;
                     if (s == null && app != null) s = RestingRowOf(app);
                     if (s != null) strips.Remove((string)s.Tag);
@@ -1780,7 +1780,7 @@ namespace BarkBarkMixer
             lastPlaying.Clear();
             foreach (string a in playing) lastPlaying.Add(a);
 
-            // The bell button: up to 10 most recently seen apps that aren't playing, greyed, after the ones playing.
+            // The recent-apps button: up to 10 most recently seen apps that aren't playing, greyed, after the ones playing.
             restingHiddenAny = false;
             if (showResting)
             {
@@ -1912,7 +1912,7 @@ namespace BarkBarkMixer
             return appKeys[k] = Mixer.AppKey(g);
         }
 
-        // The row the bell button shows for this app while it isn't playing.
+        // The row the recent-apps button shows for this app while it isn't playing.
         ChannelStrip RestingRowOf(string app)
         {
             foreach (ChannelStrip s in resting)

@@ -370,9 +370,9 @@ namespace BarkBarkMixer
         }
     }
 
-    // Shows the apps that aren't playing, greyed, with sliders that set the level each app gets
-    // when it plays (AppLevels); mostly apps that only play now and then, like notifications.
-    // A bell: an outline while they are not shown, filled while they are.
+    // Shows recent apps that aren't playing, greyed, with sliders that set the level each app gets
+    // when it plays (AppLevels). A history clock: an outline clock with a counterclockwise arrow
+    // while they are not shown, and a filled clock while they are.
     public sealed class RestingButton : ToggleButton
     {
         public RestingButton(Theme theme) : base(theme) { AccessibleName = Tip; }
@@ -381,20 +381,40 @@ namespace BarkBarkMixer
 
         protected override void DrawPicture(Graphics g)
         {
-            float cx = Width / 2f, cy = Height / 2f;
-            float top = cy - Px(9), rim = cy + Px(5), half = Px(8), shoulder = Px(5);
-            using (GraphicsPath bell = new GraphicsPath())
-            using (Pen p = new Pen(theme.Text, Math.Max(1.5f, Px(1.5f))) { LineJoin = LineJoin.Round })
+            float cx = Width / 2f, cy = Height / 2f, s = Dpi.Scale;
+            float r = Px(8.5f);
+            float stroke = Math.Max(1.5f, 1.8f * s);
+            if (On)
             {
-                // A dome over flaring sides and a flat rim.
-                bell.AddBezier(cx - half, rim, cx - shoulder, rim - Px(4), cx - shoulder - Px(1), top, cx, top);
-                bell.AddBezier(cx, top, cx + shoulder + Px(1), top, cx + shoulder, rim - Px(4), cx + half, rim);
-                bell.CloseFigure();
-                if (On) using (SolidBrush b = new SolidBrush(theme.Text)) g.FillPath(b, bell);
-                g.DrawPath(p, bell);
-                float r = Px(2.2f);
-                using (SolidBrush b = new SolidBrush(theme.Text)) g.FillEllipse(b, cx - r, rim + Px(1.5f), 2 * r, 2 * r);   // the clapper
-                g.DrawLine(p, cx, top - Px(2), cx, top);   // the hanger
+                using (SolidBrush b = new SolidBrush(theme.Text))
+                    g.FillEllipse(b, cx - r, cy - r, 2 * r, 2 * r);
+                using (Pen hp = new Pen(theme.Hover, Math.Max(1.6f, 1.9f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    g.DrawLines(hp, new PointF[] {
+                        new PointF(cx, cy - 4.5f * s),
+                        new PointF(cx, cy),
+                        new PointF(cx + 3.5f * s, cy + 2.2f * s) });
+            }
+            else
+            {
+                using (Pen p = new Pen(theme.Text, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                {
+                    // Arc sweeps clockwise from upper-left (212 deg) around to lower-left (154 deg).
+                    g.DrawArc(p, cx - r, cy - r, 2 * r, 2 * r, 212f, 302f);
+                    // Counterclockwise arrowhead at the upper-left end of the arc.
+                    double a = 212.0 * Math.PI / 180.0;
+                    float ax = cx + (float)(r * Math.Cos(a));
+                    float ay = cy + (float)(r * Math.Sin(a));
+                    PointF[] arrow = {
+                        new PointF(ax - 1.5f * s, ay + 1.3f * s),
+                        new PointF(ax - 0.9f * s, ay - 3.6f * s),
+                        new PointF(ax + 3.6f * s, ay - 0.6f * s) };
+                    using (SolidBrush b = new SolidBrush(theme.Text)) g.FillPolygon(b, arrow);
+                    // Clock hands inside.
+                    g.DrawLines(p, new PointF[] {
+                        new PointF(cx, cy - 4.2f * s),
+                        new PointF(cx, cy),
+                        new PointF(cx + 3.4f * s, cy + 2.1f * s) });
+                }
             }
         }
     }
