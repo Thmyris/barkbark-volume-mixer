@@ -2,7 +2,7 @@
 
 <h1><img src="docs/logo.png" width="44" align="absmiddle" alt=""> BarkBark Volume Mixer</h1>
 
-Drop-in replacement for the Windows Volume Mixer (`SndVol.exe`) — independent per-app volumes, 1-click device switching, and zero ear blowouts.
+Drop-in replacement for the Windows Volume Mixer (`SndVol.exe`), 1-click device switching, zero ear blowouts even if programs auto update themselves, ability to add volume sliders to programs that don't have them.
 
 [![Latest release](https://img.shields.io/github/v/release/Thmyris/barkbark-volume-mixer?style=for-the-badge&color=2ea043)](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest)
