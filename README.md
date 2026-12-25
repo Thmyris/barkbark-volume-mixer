@@ -1,160 +1,116 @@
-# <img src="docs/logo.png" width="44" align="absmiddle" alt=""> BarkBark Volume Mixer
+<div align="center">
 
-A replacement for the Windows 10 Volume Mixer (`SndVol.exe`) that opens from the same places,
-without the stale sliders, missing apps, or sliders that move when you touch another.
+<h1><img src="docs/logo.png" width="44" align="absmiddle" alt=""> BarkBark Volume Mixer</h1>
 
-<img src="docs/screenshots/columns.png" width="866" alt="The mixer in the columns look: device tiles on top, then the device's slider and one column per app">
+A complete replacement for the Windows Volume Mixer (`SndVol.exe`) — true relative per-app levels that never get ruined, two-click output device switching, and zero ear blowouts. Built in pure C# with zero external dependencies.
 
-<img src="docs/screenshots/rows.png" width="479" alt="The mixer in the rows look: one line per app with a horizontal slider and meter">
+[![Latest release](https://img.shields.io/badge/Release-v1.2-2ea043?style=for-the-badge)](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest)
+[![.NET Framework](https://img.shields.io/badge/.NET_Framework-4.x-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](#running-from-source)
+
+<img src="docs/screenshots/columns.png" width="840" alt="Columns view: output device tiles on top, independent device slider on the left, and one column per app">
+
+</div>
 
 ## Why I made this
 
-I got sick of the Windows 10 Volume Mixer's bugs, so I replaced it:
+The default Windows Volume Mixer (`SndVol.exe`) has design flaws and bugs that kept wrecking my audio setup, so I replaced it completely:
 
-- **It rounds app levels against the master.** It shows each app as app × master in whole
-  numbers. With the master turned down, an app's slider has only a few steps, and touching it
-  writes back a level you never chose. I'd set ShareX to 1%, and after moving the master down and
-  back up it wasn't 1% anymore. [The test](docs/sndvol_integer_fault_test.md) shows exactly how.
-- **Sliders go stale and apps go missing.** It doesn't keep up as apps start and stop playing,
-  and touching one slider can move others.
-- **Apps that only make sound now and then can't be set.** A notification sound only shows up
-  in the mixer while it's playing, so there's no time to turn it down. I had already built a
-  separate watcher just to keep WhatsApp's volume where I want it.
+**Moving the main volume slider ruins your per-app settings.** Windows draws every app slider scaled down by the master volume (`app × master`) rounded to whole integers—and **does not restore the previous value** when you bring the master back up:
 
-## Install
+```text
+Main: 100%  |  Program:  7%
+  ↓ turn Main down to 10%
+Main:  10%  |  Program:  1%   (shrunk and rounded to whole steps)
+  ↓ turn Main back to 100%
+Main: 100%  |  Program: 10%   (7% is gone for good)
+```
 
-From the [latest release](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest), pick one:
+Visually shrinking the other sliders wouldn't even be fatal if Windows restored your original values afterward—it doesn't. Using the most important slider on your PC permanently corrupts the levels you dialed in (ShareX set to `1%` wouldn't stay `1%`; touching any app slider while master is low writes back coarse quantized jumps—see [the full test](docs/sndvol_integer_fault_test.md)). **BarkBark Volume Mixer uses a true relative design:** moving the device slider never shrinks or rewrites your apps' levels. Every program's output stays rock-solid across all your devices—set it once, never touch it again, no more ear blowouts.
 
-- `BarkBarkVolumeMixer-Setup.exe`: installs it and replaces the Windows volume mixer (`sndvol`).
-- `BarkBarkVolumeMixer-Setup-KeepOriginalWindowsMixer.exe`: installs it as a program; Windows' mixer stays.
-- `BarkBarkVolumeMixer.exe`: the standalone exe, run from anywhere.
+**Brief notification sounds disappear before you can catch them.** Apps that only make sound for half a second (WhatsApp, ShareX, alerts) only show up in `SndVol.exe` while actively playing, leaving no time to grab their slider—I previously had to build a separate background watcher just to keep WhatsApp's volume tame. Here, stopped apps stay greyed out while the window is open, and the **Recent apps** toggle lets you set the volume of your last 10 closed/silent apps at any time; they get that level the instant they play, even while the mixer is in the tray.
 
-Both setups install to Program Files and need admin. It checks for updates daily and says so in the
-tray, or now with "Check for updates" in the tray menu. The repository is private, so this needs
-the GitHub CLI signed in (`gh auth login`).
+**Stale sliders, missing apps, and buried device menus.** `SndVol.exe` fails to keep up as apps start and stop, and touching one slider can shift others. Here, sessions are polled directly so sliders never go stale or jump around while open, and **switching audio devices is a 2-click job** right from the top bar.
 
 ## Features
 
-- **Devices:** tiles on top. Click one to make it the Windows default and show its apps (shown one
-  underlined, default marked "Default"). They scroll when they don't fit (end arrows or wheel) and
-  reorder by drag or "Move left" / "Move right".
-- **Channels:** the device, then one per app, each with level, mute and peak meter (showing each
-  channel's audio regardless of its slider). A peak cap falls back from the last peak, slowly at first.
-- **Always current:** apps appear within about 0.25 s and leave when they exit; nothing is cached
-  from events, so a missed notification can't leave a stale or missing slider. While the window is
-  open nothing moves: new apps go last, stopped ones stay greyed until it reopens.
-- **Apps that aren't playing:** a greyed row's slider still works. It sets the level the app gets
-  every time it plays again, even while the window is in the tray. The recent-apps (history clock)
-  button shows up to 10 recent apps that aren't playing, so one that only plays now and then can be
-  set any time. Right-click one to forget it.
-- **Grouping:** sessions with the same grouping GUID share a channel, as do an app and a same-named
-  helper it started (WhatsApp Desktop, `whatsapp volume mixer watcher` sliders). Other same-named
-  channels get what they play ("Discord (voice)"), else a number ("mpv (2)"). Discord's two
-  ("notifications & media", "voice") have those names from the start, even outside a call, and
-  first sit together in that order; a drag moves them for good.
-- **Microphone playback** ("Listen to this device", Bluetooth hands-free) shows only while playing.
-- **Locked devices** (Windows can't set the level: 0 dB to 0 dB, set by their own dial) get the
-  mixer's own volume, turning all their apps down together; each app keeps its own number.
-- **Two looks** (top-right button): columns scrolling sideways, or rows scrolling down. The window
-  opens centred, sized for up to 10 apps, and keeps fitting until you resize it. Look and the
-  mixer's device volumes are kept in `settings.txt`. Follows Windows' dark/light mode and accent.
+**True Relative Volume:** Each app channel is its own independent `0–100%` slider (`1%` steps) regardless of where the device volume sits. Even on hardware-locked USB/wireless headsets where Windows reports a fixed `0 dB` range, the mixer applies its own clean device gain while keeping every app's percentage untouched.
 
-## Using it
+**Drop-In `SndVol.exe` Replacement:** Opens from every place Windows opens the built-in mixer—taskbar speaker menu (*Open Volume mixer*), `Win+R` → `sndvol`, shortcuts, and third-party tools.
 
-- **Mouse:** click or drag a slider. The wheel never changes a level; it scrolls the channels.
-- **Right-click an app:** rename (kept across restarts and updates), restore the name, or hide.
-  While anything is hidden, an eye button shows hidden apps and devices dimmed, with "Show"; while
-  anything is renamed, a tag button shows the original names.
-- **Reorder apps:** drag the icon or name, or "Move left/right" ("up/down" in rows). Kept, also for
-  apps that start later.
-- **Double-click an app** (not slider or mute): brings its window to the front on the mixer's
-  screen; an app closed to the tray gets its window back. Nothing is started.
-- **Right-click the device** (channel or tile): "Properties" (Windows' dialog, to rename it),
-  "Sound control panel", "Hide" (Windows keeps it). System Sounds has "Windows sounds".
-- **Keyboard:** Tab between channels and tiles. Arrows along the slider ±1 (Up/Down in columns,
-  Right/Left in rows), PageUp/PageDown ±10, Home 100, End 0, M or Space mute, other arrows next
-  channel, Esc closes.
-- **Tray:** closing (X, Alt+F4, Esc) hides it to the tray, where nothing polls. Click the icon to
-  open or hide it; right-click for "Open Volume Mixer", "Start with Windows" and "Exit" (the only
-  way to end it). Only one copy runs; starting another brings it forward.
-- **Auto-hide** (menu button, top right): the window goes to the tray when you click outside
-  the program. Tray icon, set a volume, click away: gone.
-- **Start with Windows** (off by default): `BarkBarkVolumeMixer` under
-  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` runs `BarkBarkVolumeMixer.exe /tray` (tray
-  icon only). Switching it off in Task Manager's Startup tab shows in the tick.
-- Errors go to `%LOCALAPPDATA%\BarkBarkVolumeMixer\errors.log`.
+**2-Click Device Switching:** Active output devices sit along the top bar as tiles. Click any tile to make it your Windows default output and show its apps immediately (even if you have device hotkeys, two clicks with the mouse is effortless). Drag tiles or right-click to reorder or hide them.
 
-## Build and install
+**Set Volume for Closed & Silent Apps:** Stopped channels keep a working greyed slider, and the **Recent apps** (history clock) button exposes up to 10 recently seen apps that aren't playing so you can pre-set their volume anytime—applied automatically from the tray the moment they open an audio stream.
 
-Needs only .NET Framework 4's `csc.exe`, which ships with Windows 10.
+**Pre-Fader Peak Meters:** Segment meters show the actual audio signal inside each app, System Sounds, and the device regardless of what that channel's volume slider is set to—paired with a fast ~73 dB/s bar decay, a 500 ms peak-hold cap, and ghost-peak filtering for loopback-capture sessions (such as Discord voice).
+
+**Smart Grouping & Custom Layout:** Splits multi-role apps cleanly (`Discord (notifications & media)` and `Discord (voice)` side by side out of the box), merges same-named helper processes, hides idle microphone playback until active, and remembers custom renames, hidden apps/devices, and channel order across restarts.
+
+**Columns & Rows Views:** Toggle between classic vertical columns and a compact horizontal row view that auto-sizes to your longest app name, following Windows dark/light mode and accent color.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/rows.png" width="479" alt="Rows view: compact horizontal sliders and meters"><br><b>Rows View</b> — compact horizontal sliders, auto-fitted name column, and top-right 2×3 quick-toggle grid</td>
+  </tr>
+</table>
+
+## Download
+
+Grab one of the three builds from the [latest release](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest) page:
+
+- **`BarkBarkVolumeMixer-Setup.exe`** — installs to `Program Files` and replaces the Windows Volume Mixer (`SndVol.exe`).
+- **`BarkBarkVolumeMixer-Setup-KeepOriginalWindowsMixer.exe`** — installs as a regular app alongside the original Windows mixer.
+- **`BarkBarkVolumeMixer.exe`** — standalone single-file executable, runnable from anywhere.
+
+Checks for updates once a day in the background (tray notification only, never steals focus) or on demand via **Check for updates** in the tray menu. *(While the repository is private, update checks authenticate automatically through `gh auth login`.)*
+
+## Controls & Tray
+
+- **Sliders & Wheel:** Click or drag any slider. The mouse wheel never alters volume by accident—it only scrolls device tiles or channels.
+- **Channel Menu (right-click app):** Rename (persists across restarts and updates), restore original name, reorder, hide, or forget a closed app. When anything is hidden or renamed, dedicated **eye** and **name-tag** toggles appear in the top bar.
+- **Bring App Forward:** Double-click an app's icon or title to bring its window to the front on the mixer's monitor (restoring tray-minimized windows without launching anything new).
+- **Device Menu (right-click tile or device strip):** Open Windows' native device **Properties**, **Sound control panel**, reorder tiles, or hide unused endpoints.
+- **Keyboard:** `Tab` across tiles and channels; arrow keys `±1%`, `PageUp`/`PageDown` `±10%`, `Home` `100%`, `End` `0%`, `M` or `Space` to mute, `Esc` to hide to tray.
+- **Tray & Auto-Hide:** Closing (`X`, `Alt+F4`, `Esc`, or external close messages) hides the window to the tray with zero background polling. Enable the **Auto-hide** toggle (top right) to make it dismiss automatically whenever you click outside—click tray icon, tweak a slider, click away, done. Choosing **Exit** in the tray menu asks for confirmation so saved levels and locked-device gains aren't turned off accidentally.
+
+## Running from source
+
+Requires no SDK or NuGet packages—compiles directly with `.NET Framework 4.x`'s `csc.exe` bundled with Windows 10/11:
 
 ```powershell
 .\build.ps1
 .\bin\BarkBarkVolumeMixer.exe
 ```
 
-If a `bin` copy is running, its locked exe is renamed `BarkBarkVolumeMixer.old-<time>.exe` (exit it
-from the tray to use the new build; a later build deletes it).
-
-To open it everywhere Windows opened the old mixer (taskbar speaker, Win+R `sndvol`, shortcuts,
-other programs), from an elevated PowerShell:
+To install or remove the `SndVol.exe` replacement (`Image File Execution Options` `Debugger` redirect, leaving `SndVol.exe` untouched, just like Process Explorer's Task Manager replacement) from an elevated PowerShell:
 
 ```powershell
-.\install.ps1      # copies the exe to C:\Program Files\BarkBarkVolumeMixer and redirects SndVol.exe there
-.\uninstall.ps1    # puts everything back
+.\install.ps1      # copies to C:\Program Files\BarkBarkVolumeMixer, sets SndVol redirect, starts in /tray
+.\uninstall.ps1    # removes the redirect, installed files, and startup entry
 ```
 
-The redirect is `SndVol.exe`'s "Image File Execution Options" Debugger value (as Process Explorer
-replaces Task Manager); `SndVol.exe` is untouched, and another program's redirect is kept without
-`-Force`. Both scripts ask a running installed copy to exit (event
-`Local\BarkBarkVolumeMixer.Exit.<pid>`), ending it after 3 s. `install.ps1` points "Start with
-Windows" at the installed copy if it ran another (say, `bin`); `uninstall.ps1` removes it if it ran
-the installed one.
-
-**Releasing:** raise `Version` in `src\App.cs` (with its `CHANGELOG.md` section, as the global
-Changelogs rule says), commit, push, run
-`release\make_release.bat`. It builds the exe and both Inno Setup 6 installers into `release\out\`
-and asks before publishing GitHub release `v<version>`, which running copies then find
-(`-NoPublish` only builds).
-
-## Tests
+## Building a release & running tests
 
 ```powershell
-.\tests\run_tests.ps1                    # plays a quiet tone on the device named like "monitor"
+# End-to-end test suite on hidden desktops / non-activating off-screen windows (zero focus steal)
+.\tests\run_tests.ps1                    # includes a 3 s, -30 dBFS meter check on matching "-SoundDevice"
 .\tests\run_tests.ps1 -SoundDevice ''    # completely silent
+
+# Build standalone exe + both Inno Setup 6 installers into release\out\ and publish to GitHub
+release\make_release.bat
 ```
 
-End-to-end on the real Windows audio stack, without disturbing you. Test apps (`MixerProbe.exe`)
-never start their streams, except a 3 s, -30 dBFS tone on the one device matching `-SoundDevice`
-(skipped if none). No window shows or takes focus: in-process tests use transparent, off-screen,
-non-activating windows and no tray icon (`tests\QuietWindows.cs`); the real exe runs as a separate
-copy on a never-shown desktop without a taskbar (`tests\HiddenDesktop.cs`), with data in
-`tests\out` (`BARKBARKVOLUMEMIXER_DATA`). Real apps' levels are only read and checked unchanged;
-the device test uses a non-default device where possible and restores it; registry tests use
-scratch keys.
+## Project structure
 
-Covered: apps appearing, naming, grouping, ordering, leaving; level and mute by mouse, wheel and
-keyboard; outside changes; device level, locked devices, switching; single-copy hand-over;
-scrolling; the tray, no polling while hidden; "Start with Windows" and the `/tray` start; meter
-drawing; per-tick latency; native memory leaks; `SndVol.exe`'s arguments; install/uninstall,
-including making a running copy exit. Pictures of the window and tray menu land in `tests\out\`.
-
-## Files
-
-| File | What it is |
+| Path | Purpose |
 |---|---|
-| `src\CoreAudio.cs` | Core Audio COM interop |
-| `src\Mixer.cs` | polled model: devices, sessions, channel grouping |
-| `src\AppInfo.cs` | app names, icons, process liveness |
-| `src\ChannelStrip.cs` | one channel: slider, meter, mute, input |
-| `src\MixerForm.cs` | the window, its looks and tray icon |
-| `src\TopBar.cs` | device tiles, scroll arrows, top-bar buttons |
-| `src\AppLevels.cs` | levels for apps that aren't playing, and the apps the mixer has met |
-| `src\SessionWatch.cs` | Windows' calls when an app starts playing or a device comes |
-| `src\Startup.cs` | "Start with Windows" |
-| `src\Theme.cs` | dark/light colors, accent, dark title bar |
-| `src\Program.cs` | entry point, single-copy hand-over |
-| `src\BarkBarkUpdater.cs`, `src\UpdateDialog.cs` | updates (the first copied as-is from the BarkBark suite) |
-| `tools\make_icon.py` | draws `assets\app.ico` and `docs\logo.png` (Pillow, suite assets) |
-| `release\make_release.bat`, `release\installer.iss` | release builder and Inno Setup installer |
-| `docs\DECISIONS.md` | design decisions, with reasons |
+| `src\CoreAudio.cs` | Windows Core Audio COM interop |
+| `src\Mixer.cs` | Polled audio model: endpoints, sessions, grouping, loopback ghost-peak filter |
+| `src\DeviceGain.cs` | Software master volume for hardware-locked (`0 dB..0 dB`) output devices |
+| `src\AppInfo.cs` | Process metadata, display names, icon extraction, liveness |
+| `src\AppLevels.cs`, `src\SessionWatch.cs` | Remembered closed apps and instant volume application on session creation |
+| `src\ChannelStrip.cs`, `src\TopBar.cs` | Channel fader/meter control, device tiles, and 2×3 toolbar toggles |
+| `src\MixerForm.cs`, `src\Theme.cs` | Main window, columns/rows layouts, tray lifecycle, Windows dark/light theme |
+| `src\Program.cs`, `src\Startup.cs` | Single-instance desktop mutex/handover and `Start with Windows` (`/tray`) |
+| `src\BarkBarkUpdater.cs`, `src\UpdateDialog.cs` | GitHub Releases self-updater |
+| `docs\DECISIONS.md` | Architecture and design notes |
