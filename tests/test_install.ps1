@@ -56,7 +56,7 @@ Set-Content (Join-Path $data 'errors.log') 'test'
 try {
     $exe = Join-Path $dir 'BarkBarkVolumeMixer.exe'
     $startInstalled = "`"$exe`" /tray"
-    $startOther = '"C:\work\elsewhere\bin\BarkBarkVolumeMixer.exe" /tray'
+    $startOther = '"C:\Other\bin\BarkBarkVolumeMixer.exe" /tray'
     & (Join-Path $root 'install.ps1') @installArgs | Out-Null
     Report (Test-Path $exe) 'copies the exe' $exe
     foreach ($r in $roots) { Report ((Debugger $r) -eq "`"$exe`"") "sets the SndVol.exe Debugger value ($(Split-Path $r -Leaf))" (Debugger $r) }

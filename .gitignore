@@ -7,11 +7,13 @@ obj/
 # Test output
 tests/out/
 
-# Secrets
+# Secrets & local agent instructions
 .env
 .env.*
 *.key
 *.pem
+CLAUDE.md
+GEMINI.md
 
 # Editor and OS files
 .vs/

@@ -5,7 +5,7 @@ blue-violet tile, the paw badge in the top-left corner. Needs Pillow.
     python tools/make_icon.py
 
 Writes assets/app.ico (16 to 256 px, for the exe, the window, the tray and the installer) and
-docs/logo.png (256 px, for the README). Point BARKBARK_ASSETS at the assets folder if it moves.
+docs/logo.png (256 px, for the README). Requires BARKBARK_ASSETS to point at the assets folder.
 """
 import importlib.util
 import os
@@ -14,7 +14,7 @@ import sys
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BRAND = os.environ.get('BARKBARK_ASSETS', r'C:\work\barkbark suite assets')
+BRAND = os.environ.get('BARKBARK_ASSETS') or ''
 TILE = (88, 86, 214)   # blue-violet
 GLYPH = (255, 255, 255)
 
@@ -29,6 +29,8 @@ POINT = 0.05                   # how far the point sticks out to the right
 
 
 def app_icon_maker():
+    if not BRAND:
+        sys.exit('BARKBARK_ASSETS is not set')
     path = os.path.join(BRAND, 'apps', 'make_app_icon.py')
     if not os.path.exists(path):
         sys.exit('make_app_icon.py not found at %s - set BARKBARK_ASSETS' % path)
