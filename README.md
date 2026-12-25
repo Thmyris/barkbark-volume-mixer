@@ -2,7 +2,7 @@
 
 <h1><img src="docs/logo.png" width="44" align="absmiddle" alt=""> BarkBark Volume Mixer</h1>
 
-Drop-in replacement for the Windows Volume Mixer (`SndVol.exe`) — independent per-app volumes, 2-click device switching, and zero ear blowouts. Pure C#, zero dependencies.
+Drop-in replacement for the Windows Volume Mixer (`SndVol.exe`) — independent per-app volumes, 1-click device switching, and zero ear blowouts.
 
 [![Latest release](https://img.shields.io/badge/Release-v1.2-2ea043?style=for-the-badge)](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Thmyris/barkbark-volume-mixer/releases/latest)
@@ -12,30 +12,29 @@ Drop-in replacement for the Windows Volume Mixer (`SndVol.exe`) — independent 
 
 </div>
 
-## Why I made this
+## Here are the reasons of why I created this program
 
-Replaced `SndVol.exe` completely to fix its worst bugs:
+There are some annoying bugs in the Win10 sound mixer:
 
-- **Low master volume corrupts app levels:** `SndVol` shrinks app sliders to whole numbers (`Main 100%, App 7%` → `Main 10%, App 1%`). Configure another app or nudge `1% → 2% → 1%` while at `10%`, and raising Main back to `100%` shoots it to `10%` ([test](docs/sndvol_integer_fault_test.md)). Here every app stays on its own `0–100%` scale—set once across devices, zero ear blowouts.
-- **Short notification apps vanish:** Half-second alert apps (WhatsApp, ShareX) disappear before you can grab their slider. Here stopped apps stay adjustable, and the last 10 closed apps can be pre-set anytime.
-- **Stale sliders & missing apps:** `SndVol` misses start/stop events and shifts sliders around. Direct polling keeps every channel live and locked in place.
-- **Slow device switching:** Switching your default audio output takes **2 clicks** on the top bar.
+- **BUG 1: Changing master volume level corrupts individual program levels:**
 
-## Features
+  `Main 100%, Program 7%` → `make Main 10%, Program goes to 1%`. Then, if you touch any program's volume (`Program 1% → 2%`) while Main is at `10%`, raising Main back to `100%` shoots program volume to `20%` ([test](docs/sndvol_integer_fault_test.md)). BarkBark Volume Mixer fixes this bug, which has persisted since Win 7. Now, changing Main volume won't shrink individual program volume values.
 
-**True Relative Volume:** Independent `0–100%` (`1%` step) sliders per app, plus software master gain for hardware-locked (`0 dB`) USB/wireless headsets.
+- **BUG 2: Some programs only appear on the mixer for a split second:**
 
-**Drop-In `SndVol.exe` Replacement:** Opens from the taskbar speaker menu, `Win+R` → `sndvol`, shortcuts, and third-party tools.
+  Alerts/Notifications from some apps (WhatsApp, ShareX) make their volume sliders appear only while the notification is being played. This makes the user unable to adjust their ear-blowing volume levels. BarkBark Volume Mixer fixes this by giving the user the ability to adjust recently closed program volume levels, and it remembers their volume levels across startups. This fix will help preserve your eardrums' peace.
 
-**2-Click Device Switching:** Click any top-bar device tile to make it the Windows default and view its apps; drag or right-click to reorder or hide.
+- **Volume slider relative locations in the mixer were determined by the program's load order:**
 
-**Closed & Silent App Volumes:** Greyed stopped sliders still work, and **Recent apps** (clock icon) lets you pre-set the last 10 closed apps—applied automatically from the tray.
+  In BarkBark Volume Mixer, order of the program volume sliders can be adjusted manually and will stay that way across PC restarts.
 
-**Pre-Fader Peak Meters:** Shows raw audio activity regardless of slider volume (~73 dB/s decay, 500 ms peak cap, and ghost-peak filtering for Discord voice / loopback sessions).
+- **Slow device switching:**
 
-**Smart Grouping & Layout:** Splits `Discord (notifications & media)` and `Discord (voice)` out of the box, merges helper processes, hides idle mic playback, and saves renames, hidden items, and order.
+  Switching your default audio output takes **2 clicks** on the top bar. This is changed down to **1 click**.
 
-**Columns & Rows Views:** Switch between vertical columns and compact horizontal rows (auto-sized to the longest name), matching Windows dark/light mode and accent color.
+- **Discord has 2 individual volume sliders with no labels:**
+
+  BarkBark Volume Mixer labels them: `Discord (notifications & media)` and `Discord (voice)`. They will preserve volume levels across Discord updates.
 
 <table>
   <tr>
@@ -51,7 +50,7 @@ From the [latest release](https://github.com/Thmyris/barkbark-volume-mixer/relea
 - **`BarkBarkVolumeMixer-Setup-KeepOriginalWindowsMixer.exe`** — installs alongside the original Windows mixer.
 - **`BarkBarkVolumeMixer.exe`** — standalone single-file exe.
 
-Checks for updates daily via tray notification (or **Check for updates** in the tray menu; uses `gh auth login` while the repo is private).
+Checks for updates daily via tray notification (or **Check for updates** in the tray menu.
 
 ## Controls
 
