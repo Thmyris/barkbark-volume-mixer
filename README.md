@@ -12,25 +12,25 @@ Drop-in replacement for the Windows Volume Mixer (`SndVol.exe`) — independent 
 
 </div>
 
-## Here are the reasons of why I created this program
+## Here are the reasons why I created this program
 
-There are some annoying bugs in the Win10 sound mixer:
+There are some annoying bugs in the Win 10 sound mixer:
 
 - **BUG 1: Changing master volume level corrupts individual program levels:**
 
-  `Main 100%, Program 7%` → `make Main 10%, Program goes to 1%`. Then, if you touch any program's volume (`Program 1% → 2%`) while Main is at `10%`, raising Main back to `100%` shoots program volume to `20%` ([test](docs/sndvol_integer_fault_test.md)). BarkBark Volume Mixer fixes this bug, which has persisted since Win 7. Now, changing Main volume won't shrink individual program volume values.
+  `Main 100%, Program 7%` → `make Main 10%, Program goes to 1%`. Then, if you touch any program's volume (`Program 1% → 2%`) while Main is at `10%`, raising Main back to `100%` shoots the program's volume to `20%` ([test](docs/sndvol_integer_fault_test.md)). BarkBark Volume Mixer fixes this bug. Now, changing Main volume won't shrink individual program volume values.
 
 - **BUG 2: Some programs only appear on the mixer for a split second:**
 
-  Alerts/Notifications from some apps (WhatsApp, ShareX) make their volume sliders appear only while the notification is being played. This makes the user unable to adjust their ear-blowing volume levels. BarkBark Volume Mixer fixes this by giving the user the ability to adjust recently closed program volume levels, and it remembers their volume levels across startups. This fix will help preserve your eardrums' peace.
+  Alerts/notifications from some apps (WhatsApp, ShareX) make their volume sliders appear only while the notification is being played. This makes the user unable to adjust their ear-blowing volume levels. BarkBark Volume Mixer fixes this by giving the user the ability to adjust recently closed programs' volume levels, and it remembers their volume levels across startups. This fix will help preserve your eardrums' peace.
 
-- **Volume slider relative locations in the mixer were determined by the program's load order:**
+- **Volume slider relative locations in the mixer were determined by the programs' load order:**
 
-  In BarkBark Volume Mixer, order of the program volume sliders can be adjusted manually and will stay that way across PC restarts.
+  In BarkBark Volume Mixer, the order of the program volume sliders can be adjusted manually and will stay that way across PC restarts.
 
 - **Slow device switching:**
 
-  Switching your default audio output takes **2 clicks** on the top bar. This is changed down to **1 click**.
+  Switching your default audio output takes **2 clicks** in Windows; this is cut down to **1 click** on the top bar.
 
 - **Discord has 2 individual volume sliders with no labels:**
 
