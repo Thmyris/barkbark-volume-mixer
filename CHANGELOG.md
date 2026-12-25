@@ -4,7 +4,7 @@ What changed in each release. Newest first. "Unreleased" is everything
 since the last release; it becomes the next version's notes (which the
 app's update box shows as "What's new").
 
-## Unreleased (since v1.1)
+## v1.2 (2026-12-25)
 
 - Fixed Discord (voice) and loopback-capture sessions mirroring whatever else is playing in the
   background on their peak meters.
